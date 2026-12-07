@@ -57,3 +57,111 @@ const MASTER_TUGAS_TAMBAHAN = [
   { nama: "Koordinator P5", jp: 2 },
   { nama: "Pembina Ekstrakurikuler", jp: 2 }
 ];
+const MASTER_KODE_MAPEL = [
+  { kode: "A", nama: "Pendidikan Agama Islam & Budi Pekerti" },
+  { kode: "B", nama: "Pendidikan Pancasila" },
+  { kode: "C", nama: "Bahasa Indonesia" },
+  { kode: "D", nama: "Matematika" },
+  { kode: "E", nama: "Sejarah" },
+  { kode: "F", nama: "Bahasa Inggris" },
+  { kode: "G", nama: "Seni Rupa" },
+  { kode: "H", nama: "Muatan Lokal Potensi Daerah" },
+  { kode: "J", nama: "Pendidikan Jasmani Olahraga dan Kesehatan (PJOK)" },
+  { kode: "K", nama: "Informatika" },
+  { kode: "L", nama: "Projek Ilmu Pengetahuan Alam dan Sosial (IPAS)" },
+  { kode: "M", nama: "Kreativitas, Inovasi dan Kewirausahaan (KIK)" },
+  { kode: "N", nama: "Dasar-Dasar Program Keahlian" },
+  { kode: "O", nama: "Teknik Kendaraan Ringan Fase F (Kelas XI-XII)" },
+  { kode: "P", nama: "Teknik Komputer dan Jaringan Fase F (Kelas XI-XII)" },
+  { kode: "Q", nama: "Agribisnis Perikanan Air Payau dan Laut Fase F (Kelas XI-XII)" },
+  { kode: "R", nama: "Perhotelan Fase F (Kelas XI-XII)" },
+  { kode: "S", nama: "Bimbingan dan Konseling (Bimbingan Klasikal)" },
+  { kode: "T", nama: "Praktek Kerja Lapangan (Pembimbingan Laporan/Evaluasi)" }
+];
+
+const JADWAL_TEMPLATE_WAKTU = {
+  SENIN: [
+    { tipe: "NON_PBM", jam_ke: 1, waktu: "07.00 - 08.00", label: "UPACARA BENDERA" },
+    { tipe: "PBM", jam_ke: 2, waktu: "08.00-08.40" },
+    { tipe: "PBM", jam_ke: 3, waktu: "08.40-09.20" },
+    { tipe: "PBM", jam_ke: 4, waktu: "09.20-10.00" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "10.00-10.15", label: "ISTIRAHAT" },
+    { tipe: "PBM", jam_ke: 5, waktu: "10.15-10.55" },
+    { tipe: "PBM", jam_ke: 6, waktu: "10.55-11.35" },
+    { tipe: "PBM", jam_ke: 7, waktu: "11.35-12.15" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "12.15-12.30", label: "SHALAT DZUHUR" },
+    { tipe: "PBM", jam_ke: 8, waktu: "12.30-13.00" },
+    { tipe: "PBM", jam_ke: 9, waktu: "13.00-13.30" },
+    { tipe: "PBM", jam_ke: 10, waktu: "13.30-14.00" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "14.00-14.15", label: "APEL SIANG" }
+  ],
+  SELASA: [
+    { tipe: "NON_PBM", jam_ke: null, waktu: "07.00-07.15", label: "APEL PAGI" },
+    { tipe: "PBM", jam_ke: 1, waktu: "07.15-07.55" },
+    { tipe: "PBM", jam_ke: 2, waktu: "07.55-08.35" },
+    { tipe: "PBM", jam_ke: 3, waktu: "08.35-09.15" },
+    { tipe: "PBM", jam_ke: 4, waktu: "09.15-09.55" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "09.55-10.10", label: "ISTIRAHAT" },
+    { tipe: "PBM", jam_ke: 5, waktu: "10.10-10.50" },
+    { tipe: "PBM", jam_ke: 6, waktu: "10.50-11.30" },
+    { tipe: "PBM", jam_ke: 7, waktu: "11.30-12.10" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "12.10-12.30", label: "SHALAT DZUHUR" },
+    { tipe: "PBM", jam_ke: 8, waktu: "12.30-13.10" },
+    { tipe: "PBM", jam_ke: 9, waktu: "13.10-13.50" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "13.50-14.05", label: "APEL SIANG" }
+  ],
+  RABU: [
+    { tipe: "NON_PBM", jam_ke: null, waktu: "07.00-07.15", label: "APEL PAGI" },
+    { tipe: "PBM", jam_ke: 1, waktu: "07.15-07.55" },
+    { tipe: "PBM", jam_ke: 2, waktu: "07.55-08.35" },
+    { tipe: "PBM", jam_ke: 3, waktu: "08.35-09.15" },
+    { tipe: "PBM", jam_ke: 4, waktu: "09.15-09.55" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "09.55-10.10", label: "ISTIRAHAT" },
+    { tipe: "PBM", jam_ke: 5, waktu: "10.10-10.50" },
+    { tipe: "PBM", jam_ke: 6, waktu: "10.50-11.30" },
+    { tipe: "PBM", jam_ke: 7, waktu: "11.30-12.10" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "12.10-12.30", label: "SHALAT DZUHUR" },
+    { tipe: "PBM", jam_ke: 8, waktu: "12.30-13.10" },
+    { tipe: "PBM", jam_ke: 9, waktu: "13.10-13.50" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "13.50-14.05", label: "APEL SIANG" }
+  ],
+  KAMIS: [
+    { tipe: "NON_PBM", jam_ke: null, waktu: "07.00-07.15", label: "APEL PAGI" },
+    { tipe: "PBM", jam_ke: 1, waktu: "07.15-07.55" },
+    { tipe: "PBM", jam_ke: 2, waktu: "07.55-08.35" },
+    { tipe: "PBM", jam_ke: 3, waktu: "08.35-09.15" },
+    { tipe: "PBM", jam_ke: 4, waktu: "09.15-09.55" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "09.55-10.10", label: "ISTIRAHAT" },
+    { tipe: "PBM", jam_ke: 5, waktu: "10.10-10.50" },
+    { tipe: "PBM", jam_ke: 6, waktu: "10.50-11.30" },
+    { tipe: "PBM", jam_ke: 7, waktu: "11.30-12.10" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "12.10-12.30", label: "SHALAT DZUHUR" },
+    { tipe: "PBM", jam_ke: 8, waktu: "12.30-13.10" },
+    { tipe: "PBM", jam_ke: 9, waktu: "13.10-13.50" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "13.50-14.05", label: "APEL SIANG" }
+  ],
+  JUMAT: [
+    { tipe: "NON_PBM", jam_ke: null, waktu: "07.00-08.00", label: "APEL PAGI - SENAM/PEMBINAAN AKHLAK SISWA" },
+    { tipe: "PBM", jam_ke: 1, waktu: "08.00-08.40" },
+    { tipe: "PBM", jam_ke: 2, waktu: "08.40-09.20" },
+    { tipe: "PBM", jam_ke: 3, waktu: "09.20-10.00" },
+    { tipe: "PBM", jam_ke: 4, waktu: "10.00-10.40" },
+    { tipe: "PBM", jam_ke: 5, waktu: "10.40-11.20" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "11.20-11.35", label: "APEL SIANG" }
+  ],
+  SABTU: [
+    { tipe: "NON_PBM", jam_ke: null, waktu: "07.00-07.15", label: "APEL PAGI" },
+    { tipe: "PBM", jam_ke: 1, waktu: "07.15-07.55" },
+    { tipe: "PBM", jam_ke: 2, waktu: "07.55-08.35" },
+    { tipe: "PBM", jam_ke: 3, waktu: "08.35-09.15" },
+    { tipe: "PBM", jam_ke: 4, waktu: "09.15-09.55" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "09.55-10.10", label: "ISTIRAHAT" },
+    { tipe: "PBM", jam_ke: 5, waktu: "10.10-10.50" },
+    { tipe: "PBM", jam_ke: 6, waktu: "10.50-11.30" },
+    { tipe: "PBM", jam_ke: 7, waktu: "11.30-12.10" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "12.10-12.30", label: "SHALAT DZUHUR" },
+    { tipe: "PBM", jam_ke: 8, waktu: "12.30-13.10" },
+    { tipe: "PBM", jam_ke: 9, waktu: "13.10-13.50" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "13.50-14.05", label: "APEL SIANG" }
+  ]
+};
