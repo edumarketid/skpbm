@@ -312,3 +312,142 @@ function buildFullSKHtml(state, filterBagian = "ALL") {
 
   return html;
 }
+function buildSKWakasekPrintHtml(state) {
+  const dok = state.dokumen;
+  const wk = state.sk_wakasek || DEFAULT_WAKASEK_DATA;
+  const tglSK = formatTanggalIndo(wk.tanggal_sk || dok.tanggal_sk);
+  const tglRapat = formatTanggalIndo(dok.tanggal_rapat);
+
+  const naskahUtama = `
+    <div class="paper-sheet">
+      ${renderKopSurat()}
+      <div style="text-align:center; font-weight:bold; margin:8px 0 12px; line-height:1.35;">
+        KEPUTUSAN KEPALA ${SEKOLAH_CONFIG.nama_sekolah}<br/>
+        NOMOR: ${wk.nomor_sk}<br/><br/>
+        TENTANG<br/>
+        PENETAPAN TUGAS TAMBAHAN GURU SEBAGAI WAKIL KEPALA SEKOLAH<br/>
+        ${SEKOLAH_CONFIG.nama_sekolah}<br/>
+        ${wk.masa_tugas.toUpperCase()}
+      </div>
+
+      <table class="sk-meta-table" style="width:100%; border-collapse:collapse; margin-bottom:8px;">
+        <tr>
+          <td style="width:110px; vertical-align:top; font-weight:bold;">Menimbang</td>
+          <td style="width:15px; vertical-align:top;">:</td>
+          <td style="text-align:justify;">
+            a. bahwa untuk kelancaran pelaksanaan pengelolaan pendidikan, peningkatan mutu pembelajaran, pembinaan kesiswaan, pengelolaan sarana prasarana, serta hubungan kemitraan dunia kerja di ${SEKOLAH_CONFIG.nama_sekolah}, dipandang perlu mengangkat dan menetapkan Wakil Kepala Sekolah;<br/>
+            b. bahwa guru-guru yang namanya tercantum dalam Lampiran I Keputusan ini dipandang cakap, memenuhi syarat, dan mampu melaksanakan tugas tambahan sebagai Wakil Kepala Sekolah;<br/>
+            c. bahwa berdasarkan hasil rapat dewan guru tanggal ${tglRapat} serta pertimbangan sebagaimana dimaksud pada huruf a dan huruf b, perlu ditetapkan dengan Keputusan Kepala Sekolah.
+          </td>
+        </tr>
+        <tr>
+          <td style="vertical-align:top; font-weight:bold; padding-top:6px;">Mengingat</td>
+          <td style="vertical-align:top; padding-top:6px;">:</td>
+          <td style="text-align:justify; padding-top:6px;">
+            1. Undang-Undang Nomor 20 Tahun 2003 tentang Sistem Pendidikan Nasional;<br/>
+            2. Undang-Undang Nomor 14 Tahun 2005 tentang Guru dan Dosen;<br/>
+            3. Peraturan Pemerintah Nomor 19 Tahun 2017 tentang Perubahan atas PP Nomor 74 Tahun 2008 tentang Guru;<br/>
+            4. Peraturan Menteri Pendidikan, Kebudayaan, Riset, dan Teknologi Nomor 25 Tahun 2024 tentang Perubahan atas Permendikbud Nomor 15 Tahun 2018 tentang Pemenuhan Beban Kerja Guru, Kepala Sekolah, dan Pengawas Sekolah;<br/>
+            5. Keputusan Kepala Dinas Pendidikan dan Kebudayaan Provinsi Sulawesi Tenggara Nomor ${dok.nomor_kaldik} tentang Kalender Pendidikan Tahun Pelajaran ${dok.tahun_ajaran}.
+          </td>
+        </tr>
+      </table>
+
+      <div style="text-align:center; font-weight:bold; margin:8px 0;">MEMUTUSKAN:</div>
+
+      <table class="sk-meta-table" style="width:100%; border-collapse:collapse;">
+        <tr>
+          <td style="width:110px; vertical-align:top; font-weight:bold;">Menetapkan</td>
+          <td style="width:15px; vertical-align:top;">:</td>
+          <td></td>
+        </tr>
+        <tr>
+          <td style="vertical-align:top; font-weight:bold; padding-top:4px;">KESATU</td>
+          <td style="vertical-align:top; padding-top:4px;">:</td>
+          <td style="text-align:justify; padding-top:4px;">Menetapkan nama-nama guru sebagaimana tercantum dalam Lampiran I Keputusan ini untuk melaksanakan tugas tambahan sebagai Wakil Kepala Sekolah di ${SEKOLAH_CONFIG.nama_sekolah} pada ${wk.masa_tugas}.</td>
+        </tr>
+        <tr>
+          <td style="vertical-align:top; font-weight:bold; padding-top:4px;">KEDUA</td>
+          <td style="vertical-align:top; padding-top:4px;">:</td>
+          <td style="text-align:justify; padding-top:4px;">Uraian tugas, tanggung jawab, dan wewenang masing-masing Wakil Kepala Sekolah sebagaimana dimaksud pada Diktum KESATU tercantum dalam Lampiran II yang merupakan bagian tidak terpisahkan dari Keputusan ini.</td>
+        </tr>
+        <tr>
+          <td style="vertical-align:top; font-weight:bold; padding-top:4px;">KETIGA</td>
+          <td style="vertical-align:top; padding-top:4px;">:</td>
+          <td style="text-align:justify; padding-top:4px;">Dalam melaksanakan tugasnya, masing-masing Wakil Kepala Sekolah bertanggung jawab dan wajib menyampaikan laporan berkala kepada Kepala Sekolah, serta memperoleh ekuivalensi beban kerja setara 12 (dua belas) jam tatap muka per minggu sesuai ketentuan peraturan perundang-undangan.</td>
+        </tr>
+        <tr>
+          <td style="vertical-align:top; font-weight:bold; padding-top:4px;">KEEMPAT</td>
+          <td style="vertical-align:top; padding-top:4px;">:</td>
+          <td style="text-align:justify; padding-top:4px;">Keputusan ini mulai berlaku sejak tanggal ditetapkan, dengan ketentuan apabila di kemudian hari terdapat kekeliruan di dalamnya akan diadakan perbaikan sebagaimana mestinya.</td>
+        </tr>
+      </table>
+
+      ${renderBlokTTD(dok, tglSK)}
+    </div>
+  `;
+
+  const rowsPejabat = wk.pejabat.map((p, i) => `
+    <tr>
+      <td style="text-align:center;">${i + 1}</td>
+      <td><strong>${p.nama || "........................................"}</strong><br/>NIP. ${p.nip || "-"}</td>
+      <td>${p.pangkat_gol || "-"}</td>
+      <td><strong>${p.bidang}</strong></td>
+      <td style="text-align:center;">${p.ekuivalensi_jp} JP</td>
+    </tr>
+  `).join("");
+
+  const lampiran1 = `
+    <div class="paper-sheet">
+      <div style="margin-bottom:10px; font-size:9.5pt;">
+        <strong>LAMPIRAN I</strong> : KEPUTUSAN KEPALA ${SEKOLAH_CONFIG.nama_sekolah}<br/>
+        <strong>NOMOR</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: ${wk.nomor_sk}<br/>
+        <strong>TANGGAL</strong> &nbsp;&nbsp;&nbsp;&nbsp;: ${tglSK}<br/>
+        <strong>TENTANG</strong> &nbsp;&nbsp;&nbsp;&nbsp;: PENETAPAN TUGAS TAMBAHAN GURU SEBAGAI WAKIL KEPALA SEKOLAH (${wk.masa_tugas.toUpperCase()})
+      </div>
+
+      <table class="sk-grid" style="font-size:9.5pt;">
+        <thead>
+          <tr>
+            <th style="width:35px;">No</th>
+            <th>Nama / NIP</th>
+            <th style="width:140px;">Pangkat / Gol. Ruang</th>
+            <th>Jabatan Tugas Tambahan</th>
+            <th style="width:85px;">Ekuivalensi</th>
+          </tr>
+        </thead>
+        <tbody>${rowsPejabat}</tbody>
+      </table>
+
+      ${renderBlokTTD(dok, tglSK)}
+    </div>
+  `;
+
+  const blokUraian = wk.pejabat.map((p, i) => `
+    <div style="margin-bottom:10px;">
+      <strong>${String.fromCharCode(65 + i)}. ${p.bidang.toUpperCase()} (${p.nama || "-"})</strong>
+      <ol style="margin:4px 0 0 20px; padding:0; text-align:justify;">
+        ${(p.uraian_tugas || []).map(u => `<li style="margin-bottom:2px;">${u}</li>`).join("")}
+      </ol>
+    </div>
+  `).join("");
+
+  const lampiran2 = `
+    <div class="paper-sheet">
+      <div style="margin-bottom:10px; font-size:9.5pt;">
+        <strong>LAMPIRAN II</strong> : KEPUTUSAN KEPALA ${SEKOLAH_CONFIG.nama_sekolah}<br/>
+        <strong>NOMOR</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: ${wk.nomor_sk}<br/>
+        <strong>TANGGAL</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: ${tglSK}<br/>
+        <strong>TENTANG</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: URAIAN TUGAS WAKIL KEPALA SEKOLAH ${SEKOLAH_CONFIG.nama_sekolah}
+      </div>
+
+      <div style="font-size:9.5pt; line-height:1.4;">
+        ${blokUraian}
+      </div>
+
+      ${renderBlokTTD(dok, tglSK)}
+    </div>
+  `;
+
+  return naskahUtama + lampiran1 + lampiran2;
+}
