@@ -1779,3 +1779,103 @@ document.getElementById("btnPrintSKWakasek")?.addEventListener("click", () => {
   renderPreview();
   window.print();
 });
+/* =========================================================================
+   SINKRONISASI RELASIONAL GURU WALI KE TABEL REKAP SUPABASE
+   ========================================================================= */
+
+document.getElementById("btnSyncRekapWali")?.addEventListener("click", () => syncGuruWaliToSupabase(false));
+
+async function syncGuruWaliToSupabase(silent = false) {
+  const db = getDbClient();
+  if (!db) {
+    if (!silent) alert("Koneksi Supabase belum terhubung.");
+    return;
+  }
+
+  const btn = document.getElementById("btnSyncRekapWali");
+  if (btn && !silent) {
+    btn.disabled = true;
+    btn.textContent = "⏳ Menyinkronkan...";
+  }
+
+  try {
+    const dok = appState.dokumen || {};
+    const tahunAjaran = dok.tahun_ajaran || "2026/2027";
+    const semester = dok.semester || "Genap";
+
+    // Peta NIP guru dari matriks pembagian tugas
+    const nipMap = new Map();
+    (appState.tugas || []).forEach(g => {
+      nipMap.set(normalisasiNamaPembanding(g.nama_guru), g.nip || "");
+    });
+
+    // Susun baris relasional flat (Guru Wali <-> Siswa Binaan)
+    const rekapRows = [];
+    const seenSiswaKey = new Set();
+
+    (appState.guru_wali || []).forEach((gw, gIdx) => {
+      const nipGuru = nipMap.get(normalisasiNamaPembanding(gw.nama_guru)) || "";
+      (gw.siswa_binaan || []).forEach(s => {
+        const unikKey = `${s.nama.trim().toLowerCase()}|${(s.rombel || "-").trim().toLowerCase()}`;
+        if (seenSiswaKey.has(unikKey)) return; // Cegah duplikat siswa
+        seenSiswaKey.add(unikKey);
+
+        rekapRows.push({
+          sk_id: dok.id || null,
+          tahun_ajaran: tahunAjaran,
+          semester: semester,
+          urutan_guru: gIdx + 1,
+          nama_guru: gw.nama_guru.trim(),
+          nip_guru: nipGuru,
+          nama_siswa: s.nama.trim(),
+          jk: (s.jk || "L").toUpperCase(),
+          rombel: (s.rombel || "-").trim(),
+          updated_at: new Date().toISOString()
+        });
+      });
+    });
+
+    // Hapus data periode aktif sebelumnya agar bersih dari siswa yang dihapus/dipindah
+    const { error: delErr } = await db
+      .from("sk_guru_wali_rekap")
+      .delete()
+      .eq("tahun_ajaran", tahunAjaran)
+      .eq("semester", semester);
+
+    if (delErr) throw delErr;
+
+    // Insert massal bertahap (chunk 500 baris agar aman)
+    for (let i = 0; i < rekapRows.length; i += 500) {
+      const chunk = rekapRows.slice(i, i + 500);
+      const { error: insErr } = await db.from("sk_guru_wali_rekap").insert(chunk);
+      if (insErr) throw insErr;
+    }
+
+    // Jika dokumen SK sudah punya ID di Supabase, perbarui juga tabel lampiran sk_guru_wali
+    if (dok.id) {
+      await db.from("sk_guru_wali").delete().eq("sk_id", dok.id);
+      const lampiranRows = (appState.guru_wali || []).map((w, idx) => ({
+        sk_id: dok.id,
+        urutan: idx + 1,
+        nama_guru: w.nama_guru,
+        siswa_binaan: w.siswa_binaan || []
+      }));
+      if (lampiranRows.length > 0) {
+        await db.from("sk_guru_wali").insert(lampiranRows);
+      }
+    }
+
+    saveToLocalCache();
+    if (!silent) {
+      alert(`Berhasil menyinkronkan ${appState.guru_wali.length} Guru Wali dengan total ${rekapRows.length} siswa binaan (${semester} ${tahunAjaran}) ke Supabase!`);
+    }
+  } catch (err) {
+    console.error("Gagal sinkronisasi Guru Wali:", err);
+    if (!silent) alert("Gagal sinkronisasi Guru Wali ke Supabase: " + err.message);
+  } finally {
+    if (btn && !silent) {
+      btn.disabled = false;
+      btn.textContent = "☁️ Sync Rekap Guru Wali";
+    }
+  }
+}
