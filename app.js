@@ -937,6 +937,36 @@ function confirmTambahGuruWali() {
 }
 
 /* MODAL TAMBAH SISWA BINAAN (HANYA SISWA YANG BELUM PUNYA GURU WALI) */
+async function ambilSemuaSiswaDariSupabase() {
+  const db = getDbClient();
+  if (!db) throw new Error("Koneksi Supabase belum aktif.");
+
+  // Coba ambil dari tabel 'siswa' tanpa .order() kolom spesifik agar tidak error jika nama kolom berbeda
+  let { data, error } = await db.from("siswa").select("*").limit(2000);
+
+  // Fallback otomatis ke 'dapodik_siswa' jika tabel 'siswa' kosong atau tidak ditemukan
+  if (error || !data || data.length === 0) {
+    const resDapodik = await db.from("dapodik_siswa").select("*").limit(2000);
+    if (!resDapodik.error && resDapodik.data && resDapodik.data.length > 0) {
+      data = resDapodik.data;
+      error = null;
+    }
+  }
+
+  if (error) throw error;
+  if (!data || data.length === 0) return [];
+
+  const hasil = data.map(s => ({
+    nama: (s.nama_siswa || s.nama || s.nama_lengkap || "").trim(),
+    jk: (s.jenis_kelamin || s.jk || "L").toString().trim().toUpperCase().charAt(0) || "L",
+    rombel: (s.kelas || s.rombel || s.nama_rombel || "-").toString().trim()
+  })).filter(s => s.nama);
+
+  // Urutkan di sisi browser berdasarkan kelas lalu nama siswa
+  hasil.sort((a, b) => a.rombel.localeCompare(b.rombel) || a.nama.localeCompare(b.nama));
+  return hasil;
+}
+
 async function openModalTambahSiswaWali(gIdx) {
   const gw = appState.guru_wali[gIdx];
   document.getElementById("targetGuruWaliIdx").value = gIdx;
@@ -947,29 +977,31 @@ async function openModalTambahSiswaWali(gIdx) {
   document.getElementById("countSiswaDipilih").textContent = "0 siswa dipilih";
 
   const box = document.getElementById("listSiswaBelumWaliBox");
-  box.innerHTML = "<div style='padding:12px; text-align:center;'>⏳ Mengambil data siswa dari Supabase...</div>";
+  const info = document.getElementById("infoJumlahSiswaTersedia");
+  info.textContent = "";
+  box.innerHTML = "<div style='padding:14px; text-align:center;'>⏳ Mengambil data siswa dari Supabase...</div>";
   document.getElementById("modalTambahSiswaWali").classList.remove("hidden");
 
-  // Tarik daftar master siswa dari Supabase (di-cache agar buka berikutnya instan)
-  if (!cacheMasterSiswaSupabase) {
-    const db = getDbClient();
-    if (db) {
-      try {
-        const { data, error } = await db.from("siswa").select("*").order("kelas").order("nama_siswa");
-        if (!error && data) {
-          cacheMasterSiswaSupabase = data.map(s => ({
-            nama: (s.nama_siswa || s.nama || "").trim(),
-            jk: (s.jenis_kelamin || s.jk || "L").toUpperCase(),
-            rombel: (s.kelas || s.rombel || "-").trim()
-          })).filter(s => s.nama);
-        }
-      } catch (e) {
-        console.warn("Gagal memuat tabel siswa:", e.message);
-      }
+  if (!cacheMasterSiswaSupabase || cacheMasterSiswaSupabase.length === 0) {
+    try {
+      cacheMasterSiswaSupabase = await ambilSemuaSiswaDariSupabase();
+    } catch (e) {
+      box.innerHTML = `<div style="padding:12px; color:#b91c1c; background:#fef2f2; border-radius:6px;">
+        <strong>Gagal memuat tabel siswa:</strong> ${e.message}<br/>
+        <small>Pastikan tabel <code>siswa</code> memiliki policy SELECT aktif atau gunakan input manual di bawah.</small>
+      </div>`;
+      return;
     }
   }
 
-  // Kumpulkan semua siswa yang SUDAH memiliki Guru Wali di kelompok mana pun
+  if (cacheMasterSiswaSupabase.length === 0) {
+    box.innerHTML = `<div style="padding:14px; text-align:center; color:#b45309;">
+      Data siswa di tabel <code>siswa</code> Supabase masih kosong (0 baris).
+    </div>`;
+    return;
+  }
+
+  // Kumpulkan siswa yang SUDAH memiliki Guru Wali di kelompok mana pun
   const siswaSudahPunyaWali = new Set();
   appState.guru_wali.forEach(itemGw => {
     (itemGw.siswa_binaan || []).forEach(sb => {
@@ -977,13 +1009,11 @@ async function openModalTambahSiswaWali(gIdx) {
     });
   });
 
-  const semuaSiswa = cacheMasterSiswaSupabase || [];
-  filteredSiswaTersedia = semuaSiswa.filter(s => {
+  filteredSiswaTersedia = cacheMasterSiswaSupabase.filter(s => {
     const kunci = `${normalisasiNamaPembanding(s.nama)}|${(s.rombel || "").toLowerCase()}`;
     return !siswaSudahPunyaWali.has(kunci);
   });
 
-  // Isi filter dropdown kelas/rombel
   const rombelUnik = [...new Set(filteredSiswaTersedia.map(s => s.rombel))].sort();
   const selRombel = document.getElementById("filterRombelSiswaBelumWali");
   selRombel.innerHTML = `<option value="ALL">Semua Kelas (${filteredSiswaTersedia.length})</option>` +
