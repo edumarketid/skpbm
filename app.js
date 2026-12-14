@@ -784,36 +784,293 @@ function deleteGuruRow() {
 }
 
 /* RENDER GURU WALI */
+/* =========================================================================
+   MANAJEMEN GURU WALI (LAMPIRAN III — FILTER EKSKLUSIF GURU & SISWA)
+   ========================================================================= */
+
+let cacheMasterSiswaSupabase = null;
+let filteredSiswaTersedia = [];
+
+// Hubungkan tombol "+ Tambah Kelompok Guru Wali" di bindEvents():
+// Pastikan baris di bindEvents() memanggil openModalTambahGuruWali:
+document.getElementById("btnTambahGuruWali")?.replaceWith(
+  (() => {
+    const oldBtn = document.getElementById("btnTambahGuruWali");
+    if (!oldBtn) return null;
+    const newBtn = oldBtn.cloneNode(true);
+    newBtn.addEventListener("click", openModalTambahGuruWali);
+    return newBtn;
+  })()
+);
+
+function normalisasiNamaPembanding(nama) {
+  return (nama || "")
+    .split(",")[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
 function renderGuruWali() {
   const wrap = document.getElementById("waliContainer");
   if (!wrap) return;
+
   wrap.innerHTML = appState.guru_wali.map((gw, gIdx) => {
-    const items = (gw.siswa_binaan || []).map((s, sIdx) => `
+    const listSiswa = gw.siswa_binaan || [];
+    const items = listSiswa.map((s, sIdx) => `
       <li>
         <span>${sIdx + 1}. <strong>${s.nama}</strong> (${s.jk}) — <em>${s.rombel}</em></span>
-        <button class="btn btn-danger btn-sm" onclick="removeSiswaWali(${gIdx}, ${sIdx})">&times;</button>
+        <button class="btn btn-danger btn-sm" onclick="removeSiswaWali(${gIdx}, ${sIdx})" title="Hapus siswa dari binaan">&times;</button>
       </li>
     `).join("");
 
     return `
       <div class="sub-card">
         <div class="sub-card-head">
-          <strong>${gIdx + 1}. ${gw.nama_guru}</strong>
-          <button class="btn btn-outline btn-sm" onclick="addSiswaWali(${gIdx})">+ Siswa</button>
+          <div>
+            <strong>${gIdx + 1}. ${gw.nama_guru}</strong>
+            <span class="badge badge-info" style="margin-left:4px;">${listSiswa.length} Siswa</span>
+          </div>
+          <div style="display:flex; gap:4px;">
+            <button class="btn btn-outline btn-sm" onclick="openModalTambahSiswaWali(${gIdx})">+ Siswa</button>
+            <button class="btn btn-danger btn-sm" onclick="removeKelompokGuruWali(${gIdx})" title="Hapus Guru Wali ini">🗑️</button>
+          </div>
         </div>
-        <ul class="mini-list">${items || "<li><small>Belum ada siswa binaan</small></li>"}</ul>
+        <ul class="mini-list">${items || "<li><small class='text-muted'>Belum ada siswa binaan</small></li>"}</ul>
       </div>
     `;
   }).join("");
+
   saveToLocalCache();
 }
 
-function addSiswaWali(gIdx) {
-  const nama = prompt("Nama Siswa Binaan:");
-  if (!nama) return;
-  const jk = prompt("Jenis Kelamin (L / P):", "L") || "L";
-  const rombel = prompt("Rombel (contoh: X TKJ):", "X TKJ") || "X TKJ";
-  appState.guru_wali[gIdx].siswa_binaan.push({ nama, jk: jk.toUpperCase(), rombel });
+function removeKelompokGuruWali(gIdx) {
+  const target = appState.guru_wali[gIdx];
+  const jmlSiswa = (target.siswa_binaan || []).length;
+  const pesan = jmlSiswa > 0
+    ? `Hapus "${target.nama_guru}" dari daftar Guru Wali?\n\n(${jmlSiswa} siswa binaannya akan otomatis kembali tersedia untuk dipilih ke Guru Wali lain).`
+    : `Hapus "${target.nama_guru}" dari daftar Guru Wali?`;
+
+  if (!confirm(pesan)) return;
+  appState.guru_wali.splice(gIdx, 1);
+  appState.guru_wali.forEach((gw, i) => gw.urutan = i + 1);
+  renderGuruWali();
+}
+
+async function openModalTambahGuruWali() {
+  const sel = document.getElementById("selectGuruWaliBaru");
+  const inpManual = document.getElementById("inputManualGuruWali");
+  inpManual.value = "";
+
+  // Kumpulkan nama guru yang SUDAH menjadi Guru Wali
+  const sudahWaliSet = new Set(
+    appState.guru_wali.map(gw => normalisasiNamaPembanding(gw.nama_guru))
+  );
+
+  // Ambil kandidat dari daftar GTK aktif di SK (kecuali yang Pensiun)
+  const kandidatMap = new Map();
+  (appState.tugas || []).forEach(g => {
+    if (g.status_aktif === "Pensiun") return;
+    const key = normalisasiNamaPembanding(g.nama_guru);
+    if (!sudahWaliSet.has(key) && !kandidatMap.has(key)) {
+      kandidatMap.set(key, g.nama_guru);
+    }
+  });
+
+  // Gabungkan juga dengan tabel master 'guru' di Supabase jika terhubung
+  const db = getDbClient();
+  if (db) {
+    try {
+      const { data: masterGurus } = await db.from("guru").select("nama_guru, nama");
+      (masterGurus || []).forEach(mg => {
+        const nama = mg.nama_guru || mg.nama || "";
+        if (!nama || nama.toLowerCase().includes("nuddin majido")) return;
+        const key = normalisasiNamaPembanding(nama);
+        if (!sudahWaliSet.has(key) && !kandidatMap.has(key)) {
+          kandidatMap.set(key, nama);
+        }
+      });
+    } catch (e) {
+      console.warn("Skip lookup master guru:", e.message);
+    }
+  }
+
+  const kandidatList = Array.from(kandidatMap.values());
+  if (kandidatList.length === 0) {
+    sel.innerHTML = `<option value="">-- Semua GTK aktif sudah terdaftar sebagai Guru Wali --</option>`;
+  } else {
+    sel.innerHTML = `<option value="">-- Pilih Guru (${kandidatList.length} GTK belum memiliki kelompok) --</option>` +
+      kandidatList.map(nama => `<option value="${nama}">${nama}</option>`).join("");
+  }
+
+  document.getElementById("modalTambahGuruWali").classList.remove("hidden");
+}
+
+function closeModalTambahGuruWali() {
+  document.getElementById("modalTambahGuruWali").classList.add("hidden");
+}
+
+function confirmTambahGuruWali() {
+  const dariSelect = document.getElementById("selectGuruWaliBaru").value.trim();
+  const dariManual = document.getElementById("inputManualGuruWali").value.trim();
+  const namaFinal = dariManual || dariSelect;
+
+  if (!namaFinal) {
+    alert("Silakan pilih nama guru dari daftar atau ketik nama guru baru.");
+    return;
+  }
+
+  const keyBaru = normalisasiNamaPembanding(namaFinal);
+  const sudahAda = appState.guru_wali.some(gw => normalisasiNamaPembanding(gw.nama_guru) === keyBaru);
+  if (sudahAda) {
+    alert(`"${namaFinal}" sudah terdaftar sebagai Guru Wali!`);
+    return;
+  }
+
+  appState.guru_wali.push({
+    urutan: appState.guru_wali.length + 1,
+    nama_guru: namaFinal,
+    siswa_binaan: []
+  });
+
+  closeModalTambahGuruWali();
+  renderGuruWali();
+}
+
+/* MODAL TAMBAH SISWA BINAAN (HANYA SISWA YANG BELUM PUNYA GURU WALI) */
+async function openModalTambahSiswaWali(gIdx) {
+  const gw = appState.guru_wali[gIdx];
+  document.getElementById("targetGuruWaliIdx").value = gIdx;
+  document.getElementById("modalSiswaWaliTitle").textContent = `Tambah Siswa Binaan — ${gw.nama_guru}`;
+  document.getElementById("searchSiswaBelumWali").value = "";
+  document.getElementById("manualSiswaNama").value = "";
+  document.getElementById("manualSiswaRombel").value = "";
+  document.getElementById("countSiswaDipilih").textContent = "0 siswa dipilih";
+
+  const box = document.getElementById("listSiswaBelumWaliBox");
+  box.innerHTML = "<div style='padding:12px; text-align:center;'>⏳ Mengambil data siswa dari Supabase...</div>";
+  document.getElementById("modalTambahSiswaWali").classList.remove("hidden");
+
+  // Tarik daftar master siswa dari Supabase (di-cache agar buka berikutnya instan)
+  if (!cacheMasterSiswaSupabase) {
+    const db = getDbClient();
+    if (db) {
+      try {
+        const { data, error } = await db.from("siswa").select("*").order("kelas").order("nama_siswa");
+        if (!error && data) {
+          cacheMasterSiswaSupabase = data.map(s => ({
+            nama: (s.nama_siswa || s.nama || "").trim(),
+            jk: (s.jenis_kelamin || s.jk || "L").toUpperCase(),
+            rombel: (s.kelas || s.rombel || "-").trim()
+          })).filter(s => s.nama);
+        }
+      } catch (e) {
+        console.warn("Gagal memuat tabel siswa:", e.message);
+      }
+    }
+  }
+
+  // Kumpulkan semua siswa yang SUDAH memiliki Guru Wali di kelompok mana pun
+  const siswaSudahPunyaWali = new Set();
+  appState.guru_wali.forEach(itemGw => {
+    (itemGw.siswa_binaan || []).forEach(sb => {
+      siswaSudahPunyaWali.add(`${normalisasiNamaPembanding(sb.nama)}|${(sb.rombel || "").toLowerCase()}`);
+    });
+  });
+
+  const semuaSiswa = cacheMasterSiswaSupabase || [];
+  filteredSiswaTersedia = semuaSiswa.filter(s => {
+    const kunci = `${normalisasiNamaPembanding(s.nama)}|${(s.rombel || "").toLowerCase()}`;
+    return !siswaSudahPunyaWali.has(kunci);
+  });
+
+  // Isi filter dropdown kelas/rombel
+  const rombelUnik = [...new Set(filteredSiswaTersedia.map(s => s.rombel))].sort();
+  const selRombel = document.getElementById("filterRombelSiswaBelumWali");
+  selRombel.innerHTML = `<option value="ALL">Semua Kelas (${filteredSiswaTersedia.length})</option>` +
+    rombelUnik.map(r => `<option value="${r}">${r}</option>`).join("");
+
+  filterDaftarSiswaBelumWali();
+}
+
+function filterDaftarSiswaBelumWali() {
+  const kw = document.getElementById("searchSiswaBelumWali").value.toLowerCase();
+  const rombelFilter = document.getElementById("filterRombelSiswaBelumWali").value;
+  const box = document.getElementById("listSiswaBelumWaliBox");
+  const info = document.getElementById("infoJumlahSiswaTersedia");
+
+  const hasil = filteredSiswaTersedia.filter(s => {
+    const matchNama = s.nama.toLowerCase().includes(kw) || s.rombel.toLowerCase().includes(kw);
+    const matchRombel = rombelFilter === "ALL" || s.rombel === rombelFilter;
+    return matchNama && matchRombel;
+  });
+
+  info.textContent = `Menampilkan ${hasil.length} siswa yang belum memiliki Guru Wali:`;
+
+  if (hasil.length === 0) {
+    box.innerHTML = `<div style="padding:14px; text-align:center; color:#64748b;">
+      Tidak ada siswa tersisa pada filter ini (semua siswa sudah mendapat Guru Wali atau gunakan input manual di bawah).
+    </div>`;
+    return;
+  }
+
+  box.innerHTML = hasil.map((s, idx) => `
+    <label style="display:flex; align-items:center; justify-content:space-between; padding:6px 8px; border-bottom:1px solid #f1f5f9; cursor:pointer;">
+      <span style="display:flex; align-items:center; gap:8px;">
+        <input type="checkbox" class="chk-siswa-wali"
+               data-nama="${s.nama.replace(/"/g, "&quot;")}"
+               data-jk="${s.jk}"
+               data-rombel="${s.rombel.replace(/"/g, "&quot;")}"
+               onchange="updateCountSiswaDipilih()" />
+        <span><strong>${s.nama}</strong> (${s.jk})</span>
+      </span>
+      <span class="badge badge-info">${s.rombel}</span>
+    </label>
+  `).join("");
+}
+
+function updateCountSiswaDipilih() {
+  const jml = document.querySelectorAll(".chk-siswa-wali:checked").length;
+  document.getElementById("countSiswaDipilih").textContent = `${jml} siswa dipilih`;
+}
+
+function closeModalTambahSiswaWali() {
+  document.getElementById("modalTambahSiswaWali").classList.add("hidden");
+}
+
+function confirmTambahSiswaTerpilih() {
+  const gIdx = parseInt(document.getElementById("targetGuruWaliIdx").value, 10);
+  const checked = document.querySelectorAll(".chk-siswa-wali:checked");
+
+  if (checked.length === 0) {
+    alert("Centang minimal satu siswa terlebih dahulu.");
+    return;
+  }
+
+  checked.forEach(chk => {
+    appState.guru_wali[gIdx].siswa_binaan.push({
+      nama: chk.dataset.nama,
+      jk: chk.dataset.jk,
+      rombel: chk.dataset.rombel
+    });
+  });
+
+  closeModalTambahSiswaWali();
+  renderGuruWali();
+}
+
+function addManualSiswaLangsung() {
+  const gIdx = parseInt(document.getElementById("targetGuruWaliIdx").value, 10);
+  const nama = document.getElementById("manualSiswaNama").value.trim();
+  const jk = document.getElementById("manualSiswaJK").value;
+  const rombel = document.getElementById("manualSiswaRombel").value.trim() || "-";
+
+  if (!nama) {
+    alert("Masukkan nama siswa terlebih dahulu.");
+    return;
+  }
+
+  appState.guru_wali[gIdx].siswa_binaan.push({ nama, jk, rombel });
+  closeModalTambahSiswaWali();
   renderGuruWali();
 }
 
