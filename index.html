@@ -63,8 +63,9 @@
     <button class="tab-btn" data-tab="tab-tugas">2. Pembagian Tugas (SK & Lapangan)</button>
     <button class="tab-btn" data-tab="tab-wali">3. Guru Wali (Lampiran III)</button>
     <button class="tab-btn" data-tab="tab-piket">4. Jadwal Piket (Lampiran IV)</button>
-    <button class="tab-btn" data-tab="tab-jadwal">5. Jadwal Harian (Versi Lapangan)</button>
-    <button class="tab-btn" data-tab="tab-preview">6. Pratinjau Cetak SK Utuh</button>
+    <button class="tab-btn" data-tab="tab-wakasek">5. SK Wakasek Kolektif</button>
+    <button class="tab-btn" data-tab="tab-jadwal">6. Jadwal Harian (Versi Lapangan)</button>
+    <button class="tab-btn" data-tab="tab-preview">7. Pratinjau Cetak SK Utuh</button>
   </nav>
 
   <main class="container no-print">
@@ -215,7 +216,42 @@
       </div>
     </div>
 
-    <!-- TAB 5: JADWAL PELAJARAN HARIAN (VERSI LAPANGAN) -->
+    <!-- TAB 5: GENERATOR SK TUGAS TAMBAHAN KOLEKTIF WAKASEK -->
+    <div id="tab-wakasek" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Generator SK Tugas Tambahan Kolektif Wakil Kepala Sekolah</h2>
+            <p class="text-muted">Otomatis menarik data dari Pembagian Tugas (Tab 2) & ditandatangani oleh <strong>Plt. Kepala SMKN 1 Wakatobi</strong>. Mencakup Naskah SK, Lampiran I (Daftar Pejabat), dan Lampiran II (Uraian Tugas).</p>
+          </div>
+          <div class="btn-group">
+            <button id="btnSyncWakasekDariTugas" class="btn btn-outline" title="Deteksi otomatis guru yang mendapat tugas Wakasek di Tab 2">
+              🔄 Tarik dari Matriks Tugas
+            </button>
+            <button id="btnPrintSKWakasek" class="btn btn-dark">🖨️ Cetak SK Wakasek (F4)</button>
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:14px;">
+          <div class="form-group">
+            <label>Nomor SK Kolektif Wakasek</label>
+            <input type="text" id="inpNomorSKWakasek" class="form-control" value="421.5/002/SMKN.1-WKTB/I/2027" oninput="syncWakasekForm()" />
+          </div>
+          <div class="form-group">
+            <label>Tanggal SK Wakasek</label>
+            <input type="date" id="inpTanggalSKWakasek" class="form-control" value="2027-01-04" oninput="syncWakasekForm()" />
+          </div>
+          <div class="form-group">
+            <label>Masa Berlaku Tugas</label>
+            <input type="text" id="inpMasaTugasWakasek" class="form-control" value="Semester Genap Tahun Pelajaran 2026/2027" oninput="syncWakasekForm()" />
+          </div>
+        </div>
+
+        <div id="wakasekCardsContainer" class="grid-2"></div>
+      </div>
+    </div>
+
+    <!-- TAB 6: JADWAL PELAJARAN HARIAN (VERSI LAPANGAN) -->
     <div id="tab-jadwal" class="tab-pane">
       <div class="card">
         <div class="card-header">
@@ -233,7 +269,7 @@
       </div>
     </div>
 
-    <!-- TAB 6: PRATINJAU CETAK -->
+    <!-- TAB 7: PRATINJAU CETAK -->
     <div id="tab-preview" class="tab-pane">
       <div class="card">
         <div class="card-header">
@@ -249,6 +285,7 @@
               <option value="LAMP2">Hanya Lampiran II (Pembagian Tugas)</option>
               <option value="LAMP3">Hanya Lampiran III (Guru Wali)</option>
               <option value="LAMP4">Hanya Lampiran IV (Jadwal Piket)</option>
+              <option value="SK_WAKASEK">SK Kolektif Wakil Kepala Sekolah (Naskah + Lampiran I & II)</option>
               <option value="JADWAL">Hanya Jadwal Pelajaran Harian (3 Halaman)</option>
             </select>
             <button onclick="window.print()" class="btn btn-dark">🖨️ Print / Simpan PDF</button>
@@ -312,7 +349,8 @@
       </div>
     </div>
   </div>
-<!-- MODAL TAMBAH GURU WALI (HANYA GURU YANG BELUM DIPILIH) -->
+
+  <!-- MODAL TAMBAH GURU WALI (HANYA GURU YANG BELUM DIPILIH) -->
   <div id="modalTambahGuruWali" class="modal hidden no-print">
     <div class="modal-content" style="max-width:520px;">
       <div class="modal-header">
@@ -381,6 +419,7 @@
       </div>
     </div>
   </div>
+
   <!-- URUTAN SCRIPT PENTING -->
   <script src="config.js"></script>
   <script src="seed_ganjil.js"></script>
