@@ -602,13 +602,35 @@ function removeSiswaWali(gIdx, sIdx) {
 }
 
 /* RENDER PIKET */
+/* RENDER PIKET (DENGAN TOMBOL GESER ATAS/BAWAH & TOGGLE PERAN) */
 function renderPiket() {
   const wrap = document.getElementById("piketContainer");
   wrap.innerHTML = appState.piket.map((p, pIdx) => {
-    const items = (p.anggota || []).map((a, aIdx) => `
+    const list = p.anggota || [];
+    const items = list.map((a, aIdx) => `
       <li>
-        <span>${aIdx + 1}. ${a.nama} <span class="badge ${a.peran === "Koordinator" ? "badge-info" : "badge-ok"}">${a.peran}</span></span>
-        <button class="btn btn-danger btn-sm" onclick="removeAnggotaPiket(${pIdx}, ${aIdx})">&times;</button>
+        <span>
+          ${aIdx + 1}. ${a.nama}
+          <span class="badge ${a.peran === "Koordinator" ? "badge-info" : "badge-ok"}"
+                style="cursor:pointer;"
+                title="Klik untuk tukar status Koordinator / Anggota"
+                onclick="togglePeranPiket(${pIdx}, ${aIdx})">
+            ${a.peran}
+          </span>
+        </span>
+        <div style="display:flex; gap:3px; align-items:center;">
+          <button class="btn btn-outline btn-sm"
+                  onclick="moveAnggotaPiket(${pIdx}, ${aIdx}, -1)"
+                  ${aIdx === 0 ? "disabled style='opacity:0.35; cursor:not-allowed;'" : ""}
+                  title="Geser ke atas">↑</button>
+          <button class="btn btn-outline btn-sm"
+                  onclick="moveAnggotaPiket(${pIdx}, ${aIdx}, 1)"
+                  ${aIdx === list.length - 1 ? "disabled style='opacity:0.35; cursor:not-allowed;'" : ""}
+                  title="Geser ke bawah">↓</button>
+          <button class="btn btn-danger btn-sm"
+                  onclick="removeAnggotaPiket(${pIdx}, ${aIdx})"
+                  title="Hapus dari jadwal piket">&times;</button>
+        </div>
       </li>
     `).join("");
 
@@ -616,7 +638,10 @@ function renderPiket() {
       <div class="sub-card">
         <div class="sub-card-head">
           <strong>Hari ${p.hari}</strong>
-          <button class="btn btn-outline btn-sm" onclick="addAnggotaPiket(${pIdx})">+ Guru</button>
+          <div style="display:flex; gap:4px;">
+            <button class="btn btn-outline btn-sm" onclick="sortKoordinatorKeAtas(${pIdx})" title="Otomatis tempatkan Koordinator di nomor 1">⭐ Koordinator #1</button>
+            <button class="btn btn-outline btn-sm" onclick="addAnggotaPiket(${pIdx})">+ Guru</button>
+          </div>
         </div>
         <ul class="mini-list">${items}</ul>
       </div>
@@ -624,11 +649,37 @@ function renderPiket() {
   }).join("");
 }
 
+function moveAnggotaPiket(pIdx, aIdx, arah) {
+  const list = appState.piket[pIdx].anggota;
+  const targetIdx = aIdx + arah;
+  if (targetIdx < 0 || targetIdx >= list.length) return;
+  const temp = list[aIdx];
+  list[aIdx] = list[targetIdx];
+  list[targetIdx] = temp;
+  renderPiket();
+}
+
+function togglePeranPiket(pIdx, aIdx) {
+  const item = appState.piket[pIdx].anggota[aIdx];
+  item.peran = item.peran === "Koordinator" ? "Anggota" : "Koordinator";
+  renderPiket();
+}
+
+function sortKoordinatorKeAtas(pIdx) {
+  const list = appState.piket[pIdx].anggota;
+  list.sort((a, b) => (a.peran === "Koordinator" ? -1 : b.peran === "Koordinator" ? 1 : 0));
+  renderPiket();
+}
+
 function addAnggotaPiket(pIdx) {
   const nama = prompt("Masukkan Nama Guru:");
   if (!nama) return;
   const peran = confirm("Apakah guru ini sebagai Koordinator piket hari tersebut?\n(OK = Koordinator, Cancel = Anggota)") ? "Koordinator" : "Anggota";
-  appState.piket[pIdx].anggota.push({ nama, peran });
+  if (peran === "Koordinator") {
+    appState.piket[pIdx].anggota.unshift({ nama, peran });
+  } else {
+    appState.piket[pIdx].anggota.push({ nama, peran });
+  }
   renderPiket();
 }
 
