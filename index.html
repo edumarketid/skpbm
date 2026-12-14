@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>e-SK Kurikulum — SMKN 1 Wakatobi</title>
+  <title>e-SK Kurikulum & Jadwal PBM — SMKN 1 Wakatobi</title>
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -14,18 +14,18 @@
     <div class="brand">
       <div class="brand-badge">SMKN 1</div>
       <div>
-        <h1>Sistem Pembagian Tugas Guru & SK Kurikulum</h1>
+        <h1>Sistem Pembagian Tugas Guru & Jadwal PBM</h1>
         <p>SMKN 1 Wakatobi — Panel Wakasek Kurikulum</p>
       </div>
     </div>
     <div class="topbar-actions">
       <span id="dbStatusBadge" class="badge badge-warn">Memeriksa Koneksi...</span>
       <select id="selectPeriode" class="form-control select-sm"></select>
-      <button id="btnCloneGenap" class="btn btn-indigo" title="Salin data Ganjil & otomatis terapkan Plt. Kepsek Abdul Kaharuddin">
+      <button id="btnCloneGenap" class="btn btn-indigo" title="Salin data Ganjil & otomatis terapkan Plt. Kepsek Abdul Kaharuddin (tetap mengajar 24 JP)">
         ✨ Clone ke Genap 2026/2027
       </button>
-      <button id="btnSyncMaster" class="btn btn-outline" title="Tarik daftar guru & siswa terbaru dari tabel master Supabase">
-        🔄 Sync Master Guru/Siswa
+      <button id="btnSyncMaster" class="btn btn-outline" title="Tarik daftar guru terbaru dari tabel master Supabase">
+        🔄 Sync Master Guru
       </button>
       <button id="btnSaveAll" class="btn btn-primary">💾 Simpan ke Supabase</button>
       <button id="btnExportExcel" class="btn btn-success">📊 Ekspor Excel</button>
@@ -60,10 +60,11 @@
   <!-- NAVIGASI TAB -->
   <nav class="tabs no-print">
     <button class="tab-btn active" data-tab="tab-sk">1. Naskah & Pejabat SK</button>
-    <button class="tab-btn" data-tab="tab-tugas">2. Pembagian Tugas (Lampiran II)</button>
+    <button class="tab-btn" data-tab="tab-tugas">2. Pembagian Tugas (SK & Lapangan)</button>
     <button class="tab-btn" data-tab="tab-wali">3. Guru Wali (Lampiran III)</button>
     <button class="tab-btn" data-tab="tab-piket">4. Jadwal Piket (Lampiran IV)</button>
-    <button class="tab-btn" data-tab="tab-preview">5. Pratinjau Cetak SK Utuh</button>
+    <button class="tab-btn" data-tab="tab-jadwal">5. Jadwal Harian (Versi Lapangan)</button>
+    <button class="tab-btn" data-tab="tab-preview">6. Pratinjau Cetak SK Utuh</button>
   </nav>
 
   <main class="container no-print">
@@ -72,7 +73,7 @@
       <div class="card">
         <div class="card-header">
           <h2>Pengaturan Naskah Keputusan & Pejabat Penandatangan</h2>
-          <span class="badge badge-info">Otomatis mengisi Naskah SK, Lampiran I–IV</span>
+          <span class="badge badge-info">Otomatis mengisi Naskah SK, Lampiran I–IV & Jadwal PBM</span>
         </div>
         <div class="grid-3">
           <div class="form-group">
@@ -116,31 +117,39 @@
           </div>
         </div>
         <div class="alert-box">
-          <strong>Catatan Transisi Semester Genap 2026/2027:</strong>
+          <strong>Aturan Otomatis Semester Genap 2026/2027:</strong>
           <ul>
-            <li>Pejabat penandatangan SK otomatis menggunakan <strong>Plt. Kepala SMKN 1 Wakatobi: Abdul Kaharuddin, S.Pd.I.</strong> (24 JP tugas tambahan).</li>
-            <li>Beban mengajar <strong>Pendidikan Agama & Budi Pekerti (24 JP)</strong> milik Pak Abdul Kaharuddin ditandai merah pada Lampiran II agar mudah Bapak distribusikan ke guru mapel PAI lainnya.</li>
-            <li>Posisi <strong>Wakasek Kurikulum</strong> tetap tercantum atas nama <strong>Rahmatia, S.Pd., Gr.</strong> sesuai SK formal.</li>
+            <li>Pejabat penandatangan SK & Jadwal PBM otomatis menggunakan <strong>Plt. Kepala SMKN 1 Wakatobi: Abdul Kaharuddin, S.Pd.I.</strong></li>
+            <li>Karena status masih <strong>Plt. Kepala Sekolah</strong> (belum definitif), Pak Abdul Kaharuddin <strong>tetap mengajar 24 JP Pendidikan Agama Islam (Kode A 8)</strong>.</li>
+            <li>Posisi <strong>Wakasek Kurikulum</strong> tetap tercantum atas nama <strong>Rahmatia, S.Pd., Gr.</strong> di SK, dan <strong>Jam PKL</strong> tetap.</li>
+            <li>Untuk <strong>1 Guru yang Pensiun</strong> di Semester Genap, klik tombol <strong>🏖️ Pensiun</strong> di Tab 2 agar otomatis dikeluarkan dari SK & Jadwal Genap.</li>
           </ul>
         </div>
       </div>
     </div>
 
-    <!-- TAB 2: MATRIKS LAMPIRAN II -->
+    <!-- TAB 2: MATRIKS LAMPIRAN II (DUAL MODE: SK vs LAPANGAN) -->
     <div id="tab-tugas" class="tab-pane">
       <div class="card">
         <div class="card-header">
           <div>
-            <h2>Matriks Pembagian Tugas Mengajar & Tugas Tambahan (Lampiran II)</h2>
-            <p class="text-muted">Klik angka JP pada kolom rombel untuk mengedit langsung, atau klik tombol <strong>Edit Detail</strong> untuk mengatur Tugas Tambahan & Mapel.</p>
+            <h2>Matriks Pembagian Tugas Mengajar & Tugas Tambahan</h2>
+            <p class="text-muted">Gunakan sakelar <strong>Mode SK (Administrasi)</strong> untuk Lampiran II SK Dapodik, dan <strong>Mode Lapangan</strong> sebagai acuan Generator Jadwal Harian.</p>
           </div>
           <div class="btn-group">
+            <select id="switchModeTugas" class="form-control select-sm" style="border:2px solid #4f46e5; font-weight:700;">
+              <option value="SK">📋 Mode 1: Pembagian Tugas SK (Administrasi)</option>
+              <option value="LAPANGAN">🏫 Mode 2: Pembagian Tugas Lapangan (Acuan Jadwal)</option>
+            </select>
+            <button id="btnSalinSKKeLapangan" class="btn btn-outline" title="Salin angka JP dari Mode SK ke Mode Lapangan">
+              📑 Salin SK → Lapangan
+            </button>
             <input type="text" id="searchGuru" class="form-control select-sm" placeholder="Cari nama guru / mapel..." />
             <select id="filterStatusBeban" class="form-control select-sm">
-              <option value="ALL">Semua Status Beban</option>
+              <option value="ALL">Semua Status</option>
               <option value="KURANG">Kurang dari 24 JP</option>
               <option value="LEBIH">Lebih dari 40 JP</option>
-              <option value="REDISTRIBUSI">Perlu Redistribusi Mapel</option>
+              <option value="PENSIUN">Guru Pensiun</option>
             </select>
             <button id="btnTambahGuru" class="btn btn-primary">+ Tambah GTK</button>
           </div>
@@ -161,7 +170,7 @@
                 <th rowspan="2" class="col-sum">Tgs<br>Tbh</th>
                 <th rowspan="2" class="col-sum">Ttl<br>Bbn</th>
                 <th rowspan="2" style="min-width:110px">Ket</th>
-                <th rowspan="2" style="width:90px">Aksi</th>
+                <th rowspan="2" style="width:130px">Aksi</th>
               </tr>
               <tr>
                 <th>TKR</th><th>TKJ</th><th>PHL</th><th>APPL</th>
@@ -199,21 +208,38 @@
         <div class="card-header">
           <div>
             <h2>Pembagian Jadwal Piket Harian Guru (Lampiran IV)</h2>
-            <p class="text-muted">Atur Koordinator dan Anggota piket hari Senin sampai Sabtu. Sistem otomatis mendeteksi jika ada guru aktif yang belum terjadwal piket.</p>
+            <p class="text-muted">Atur Koordinator dan Anggota piket hari Senin sampai Sabtu.</p>
           </div>
-          <div id="piketAuditBadge"></div>
         </div>
         <div id="piketContainer" class="piket-grid"></div>
       </div>
     </div>
 
-    <!-- TAB 5: PRATINJAU CETAK -->
+    <!-- TAB 5: JADWAL PELAJARAN HARIAN (VERSI LAPANGAN) -->
+    <div id="tab-jadwal" class="tab-pane">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Generator Jadwal Pelajaran Harian (Format Resmi SMKN 1 Wakatobi)</h2>
+            <p class="text-muted">Dihasilkan otomatis dari <strong>Mode 2 (Pembagian Tugas Lapangan)</strong> menggunakan kode <code>Mapel + Guru</code> (contoh: <code>A 8</code>, <code>O 25 / L 10</code>). Klik sel mana pun untuk edit manual.</p>
+          </div>
+          <div class="btn-group">
+            <span id="jadwalBentrokBadge" class="badge badge-ok">Siap Generate</span>
+            <button id="btnAutoGenerateJadwal" class="btn btn-indigo">⚡ Auto-Generate Jadwal Harian</button>
+            <button id="btnPrintJadwalOnly" class="btn btn-dark">🖨️ Cetak Jadwal PBM (3 Halaman)</button>
+          </div>
+        </div>
+        <div id="jadwalHarianContainer"></div>
+      </div>
+    </div>
+
+    <!-- TAB 6: PRATINJAU CETAK -->
     <div id="tab-preview" class="tab-pane">
       <div class="card">
         <div class="card-header">
           <div>
-            <h2>Pratinjau Dokumen SK Resmi (Siap Cetak F4 / PDF)</h2>
-            <p class="text-muted">Mencakup Naskah Utama SK, Lampiran I (Ketentuan Beban Kerja), Lampiran II (Pembagian Tugas), Lampiran III (Guru Wali), dan Lampiran IV (Jadwal Piket).</p>
+            <h2>Pratinjau Dokumen SK & Jadwal Resmi (Siap Cetak F4 / PDF)</h2>
+            <p class="text-muted">Pilih bagian dokumen yang ingin dicetak atau simpan sebagai PDF.</p>
           </div>
           <div class="btn-group">
             <select id="filterPrintBagian" class="form-control select-sm">
@@ -223,6 +249,7 @@
               <option value="LAMP2">Hanya Lampiran II (Pembagian Tugas)</option>
               <option value="LAMP3">Hanya Lampiran III (Guru Wali)</option>
               <option value="LAMP4">Hanya Lampiran IV (Jadwal Piket)</option>
+              <option value="JADWAL">Hanya Jadwal Pelajaran Harian (3 Halaman)</option>
             </select>
             <button onclick="window.print()" class="btn btn-dark">🖨️ Print / Simpan PDF</button>
           </div>
@@ -257,7 +284,7 @@
 
         <div class="form-group">
           <label>Mata Pelajaran Diampu (pisahkan dengan baris baru / Enter)</label>
-          <textarea id="editMapel" class="form-control" rows="3" placeholder="Contoh:&#10;Teknik Komputer dan Jaringan&#10;Kreativitas, Inovasi & Kewirausahaan"></textarea>
+          <textarea id="editMapel" class="form-control" rows="3"></textarea>
         </div>
 
         <div class="form-group">
@@ -272,12 +299,12 @@
         </div>
 
         <div class="form-group">
-          <label>Keterangan Tambahan (Kolom Ket Lampiran II)</label>
+          <label>Keterangan Tambahan</label>
           <input type="text" id="editKet" class="form-control" />
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-danger" id="btnHapusGuruModal" onclick="deleteGuruRow()">Hapus Baris</button>
+        <button type="button" class="btn btn-danger" onclick="deleteGuruRow()">Hapus Baris</button>
         <div>
           <button type="button" class="btn btn-outline" onclick="closeModalGuru()">Batal</button>
           <button type="button" class="btn btn-primary" onclick="saveModalGuru()">Terapkan Perubahan</button>
@@ -286,9 +313,12 @@
     </div>
   </div>
 
+  <!-- URUTAN SCRIPT PENTING -->
   <script src="config.js"></script>
   <script src="seed_ganjil.js"></script>
+  <script src="seed_lapangan.js"></script>
   <script src="print.js"></script>
+  <script src="jadwal_engine.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
