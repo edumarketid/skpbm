@@ -2,25 +2,7 @@
 // APP.JS UTUH — E-SK PEMBAGIAN TUGAS & JADWAL PBM SMKN 1 WAKATOBI
 // =========================================================================
 
-// =========================================================================
-// APP.JS UTUH — E-SK PEMBAGIAN TUGAS & JADWAL PBM SMKN 1 WAKATOBI
-// (MASTER_KODE_MAPEL & JADWAL_TEMPLATE_WAKTU sudah dimuat dari config.js)
-// =========================================================================
-
 const LOCAL_CACHE_KEY = "esk_smkn1_wakatobi_cache_v2";
-
-let appState = {
-  activeMode: "SK",
-  dokumen: null,
-  tugas: [],
-  tugas_lapangan: [],
-  guru_wali: [],
-  piket: [],
-  jadwal_harian: null
-};
-
-let allPeriods = [];
-let modalTempTugas = [];
 
 let appState = {
   activeMode: "SK",
@@ -194,7 +176,6 @@ async function loadInitialData() {
   const badge = document.getElementById("dbStatusBadge");
   const db = getDbClient();
 
-  // 1. Tampilkan instan dari cache lokal / seed (0 detik)
   const cached = loadFromLocalCache();
   if (cached && cached.dokumen) {
     appState = cached;
