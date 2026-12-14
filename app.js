@@ -1559,3 +1559,193 @@ function exportToExcel() {
 
   XLSX.writeFile(wb, `SK_dan_Jadwal_${appState.dokumen.semester}_${appState.dokumen.tahun_ajaran.replace("/", "-")}_SMKN1_Wakatobi.xlsx`);
 }
+/* =========================================================================
+   GENERATOR SK TUGAS TAMBAHAN KOLEKTIF WAKIL KEPALA SEKOLAH
+   ========================================================================= */
+
+const DEFAULT_WAKASEK_DATA = {
+  nomor_sk: "421.5/002/SMKN.1-WKTB/I/2027",
+  tanggal_sk: "2027-01-04",
+  masa_tugas: "Semester Genap Tahun Pelajaran 2026/2027",
+  pejabat: [
+    {
+      bidang: "Wakil Kepala Sekolah Bidang Kurikulum",
+      nama: "Rahmatia, S.Pd., Gr.",
+      nip: "198605142010012028",
+      pangkat_gol: "Penata Tk. I / III.d",
+      ekuivalensi_jp: 12,
+      uraian_tugas: [
+        "Menyusun program pengajaran, kalender pendidikan, dan analisis hari efektif belajar.",
+        "Menyusun pembagian tugas mengajar guru dan jadwal pelajaran harian (PBM).",
+        "Mengkoordinasikan penyusunan perangkat pembelajaran (Modul Ajar/ATP/KKTP) Kurikulum Merdeka.",
+        "Mengkoordinasikan pelaksanaan asesmen sumatif, ujian sekolah, dan pengelolaan e-Rapor.",
+        "Membina kegiatan Hari Belajar Guru (HBG) dan supervisi akademik bersama Kepala Sekolah."
+      ]
+    },
+    {
+      bidang: "Wakil Kepala Sekolah Bidang Kesiswaan",
+      nama: "",
+      nip: "",
+      pangkat_gol: "Penata / III.c",
+      ekuivalensi_jp: 12,
+      uraian_tugas: [
+        "Menyusun program pembinaan kesiswaan, tata tertib sekolah, dan penegakan disiplin peserta didik.",
+        "Mengkoordinasikan pelaksanaan Masa Pengenalan Lingkungan Sekolah (MPLS) dan pemilihan pengurus OSIS.",
+        "Membina dan mengkoordinasikan seluruh kegiatan ekstrakurikuler dan kokurikuler siswa.",
+        "Mengkoordinasikan layanan bimbingan karir, penelusuran tamatan (BKK), dan penanganan pelanggaran siswa.",
+        "Menyeleksi siswa calon penerima beasiswa (PIP/KIP) dan delegasi lomba kompetensi/minat bakat."
+      ]
+    },
+    {
+      bidang: "Wakil Kepala Sekolah Bidang Sarana dan Prasarana",
+      nama: "",
+      nip: "",
+      pangkat_gol: "Penata / III.c",
+      ekuivalensi_jp: 12,
+      uraian_tugas: [
+        "Menyusun rencana kebutuhan sarana dan prasarana pendidikan, ruang praktik siswa (RPS), dan laboratorium.",
+        "Mengkoordinasikan pendataan inventaris barang milik daerah (BMD) dan sinkronisasi data Sarpras Dapodik.",
+        "Mengatur pemeliharaan, perbaikan, dan kebersihan gedung, ruang kelas, bengkel, serta fasilitas sekolah.",
+        "Mengkoordinasikan pengadaan alat dan bahan praktik kejuruan sesuai standar industri.",
+        "Menyusun laporan berkala kondisi aset dan penghapusan barang yang rusak berat."
+      ]
+    },
+    {
+      bidang: "Wakil Kepala Sekolah Bidang Hubungan Industri dan Masyarakat (Hubin/Humas)",
+      nama: "",
+      nip: "",
+      pangkat_gol: "Penata / III.c",
+      ekuivalensi_jp: 12,
+      uraian_tugas: [
+        "Menjalin kerja sama kemitraan (MoU) dengan Dunia Usaha dan Dunia Industri (DUDI) untuk penyelarasan kurikulum.",
+        "Mengkoordinasikan penempatan, pembimbingan, monitoring, dan evaluasi Praktek Kerja Lapangan (PKL) siswa.",
+        "Mengkoordinasikan pelaksanaan Uji Kompetensi Keahlian (UKK) bersama penguji eksternal dari industri.",
+        "Mengelola publikasi kegiatan sekolah, informasi PPDB/SPMB, dan komunikasi dengan komite serta orang tua siswa.",
+        "Mengkoordinasikan program Teaching Factory (TEFA) dan pemasaran produk/jasa unit produksi sekolah."
+      ]
+    }
+  ]
+};
+
+function initWakasekDefault() {
+  if (!appState.sk_wakasek) {
+    appState.sk_wakasek = JSON.parse(JSON.stringify(DEFAULT_WAKASEK_DATA));
+    syncWakasekFromMatriksTugas(true);
+  }
+}
+
+function syncWakasekFromMatriksTugas(silent = false) {
+  initWakasekDefault();
+  const listGuru = appState.tugas || [];
+  const keywordMap = [
+    { idx: 0, keys: ["kurikulum"] },
+    { idx: 1, keys: ["kesiswaan"] },
+    { idx: 2, keys: ["sarpras", "sarana"] },
+    { idx: 3, keys: ["humas", "hubin", "industri"] }
+  ];
+
+  keywordMap.forEach(m => {
+    const found = listGuru.find(g =>
+      g.status_aktif !== "Pensiun" &&
+      (g.tugas_tambahan || []).some(t => m.keys.some(k => t.nama.toLowerCase().includes(k)))
+    );
+    if (found) {
+      appState.sk_wakasek.pejabat[m.idx].nama = found.nama_guru;
+      appState.sk_wakasek.pejabat[m.idx].nip = found.nip || "";
+    }
+  });
+
+  renderWakasekCards();
+  if (!silent) alert("Data Wakil Kepala Sekolah berhasil disinkronkan dari Matriks Pembagian Tugas!");
+}
+
+function syncWakasekForm() {
+  initWakasekDefault();
+  appState.sk_wakasek.nomor_sk = document.getElementById("inpNomorSKWakasek").value;
+  appState.sk_wakasek.tanggal_sk = document.getElementById("inpTanggalSKWakasek").value;
+  appState.sk_wakasek.masa_tugas = document.getElementById("inpMasaTugasWakasek").value;
+  saveToLocalCache();
+}
+
+function renderWakasekCards() {
+  initWakasekDefault();
+  const wrap = document.getElementById("wakasekCardsContainer");
+  if (!wrap) return;
+
+  document.getElementById("inpNomorSKWakasek").value = appState.sk_wakasek.nomor_sk || "";
+  document.getElementById("inpTanggalSKWakasek").value = appState.sk_wakasek.tanggal_sk || "";
+  document.getElementById("inpMasaTugasWakasek").value = appState.sk_wakasek.masa_tugas || "";
+
+  const aktifGurus = (appState.tugas || []).filter(g => g.status_aktif !== "Pensiun");
+
+  wrap.innerHTML = appState.sk_wakasek.pejabat.map((p, idx) => {
+    const guruOptions = `<option value="">-- Pilih GTK dari Daftar --</option>` +
+      aktifGurus.map(g => `<option value="${g.nama_guru}|${g.nip || ""}" ${g.nama_guru === p.nama ? "selected" : ""}>${g.nama_guru}</option>`).join("");
+
+    return `
+      <div class="sub-card" style="padding:12px;">
+        <div class="sub-card-head" style="margin-bottom:8px;">
+          <strong style="color:#0f4c81;">${idx + 1}. ${p.bidang}</strong>
+          <span class="badge badge-info">${p.ekuivalensi_jp} JP</span>
+        </div>
+
+        <div class="form-group">
+          <label>Pilih Guru (Otomatis isi Nama & NIP)</label>
+          <select class="form-control" onchange="pilihGuruWakasek(${idx}, this.value)">
+            ${guruOptions}
+          </select>
+        </div>
+
+        <div class="grid-2">
+          <div class="form-group">
+            <label>Nama Lengkap & Gelar</label>
+            <input type="text" class="form-control" value="${p.nama}" oninput="updateFieldWakasek(${idx}, 'nama', this.value)" />
+          </div>
+          <div class="form-group">
+            <label>NIP / NI PPPK</label>
+            <input type="text" class="form-control" value="${p.nip}" oninput="updateFieldWakasek(${idx}, 'nip', this.value)" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Pangkat / Golongan Ruang</label>
+          <input type="text" class="form-control" value="${p.pangkat_gol}" placeholder="Contoh: Penata Tk. I / III.d" oninput="updateFieldWakasek(${idx}, 'pangkat_gol', this.value)" />
+        </div>
+
+        <div class="form-group" style="margin-bottom:0;">
+          <label>Uraian Tugas (Satu poin per baris)</label>
+          <textarea class="form-control" rows="4" oninput="updateUraianWakasek(${idx}, this.value)">${(p.uraian_tugas || []).join("\n")}</textarea>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  saveToLocalCache();
+}
+
+function pilihGuruWakasek(idx, val) {
+  if (!val) return;
+  const [nama, nip] = val.split("|");
+  appState.sk_wakasek.pejabat[idx].nama = nama;
+  appState.sk_wakasek.pejabat[idx].nip = nip || "";
+  renderWakasekCards();
+}
+
+function updateFieldWakasek(idx, field, val) {
+  appState.sk_wakasek.pejabat[idx][field] = val;
+  saveToLocalCache();
+}
+
+function updateUraianWakasek(idx, rawText) {
+  appState.sk_wakasek.pejabat[idx].uraian_tugas = rawText.split("\n").map(s => s.trim()).filter(Boolean);
+  saveToLocalCache();
+}
+
+// Hubungkan tombol di Tab 5
+document.getElementById("btnSyncWakasekDariTugas")?.addEventListener("click", () => syncWakasekFromMatriksTugas(false));
+document.getElementById("btnPrintSKWakasek")?.addEventListener("click", () => {
+  const filterEl = document.getElementById("filterPrintBagian");
+  if (filterEl) filterEl.value = "SK_WAKASEK";
+  renderPreview();
+  window.print();
+});
