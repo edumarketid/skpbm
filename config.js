@@ -91,18 +91,18 @@ const MASTER_KODE_MAPEL = [
 
 const JADWAL_TEMPLATE_WAKTU = {
   SENIN: [
-    { tipe: "NON_PBM", jam_ke: 1, waktu: "07.00 - 08.00", label: "UPACARA BENDERA" },
-    { tipe: "PBM", jam_ke: 2, waktu: "08.00-08.40" },
-    { tipe: "PBM", jam_ke: 3, waktu: "08.40-09.20" },
-    { tipe: "PBM", jam_ke: 4, waktu: "09.20-10.00" },
+    { tipe: "NON_PBM", jam_ke: null, waktu: "07.00 - 08.00", label: "UPACARA BENDERA" },
+    { tipe: "PBM", jam_ke: 1, waktu: "08.00-08.40" },
+    { tipe: "PBM", jam_ke: 2, waktu: "08.40-09.20" },
+    { tipe: "PBM", jam_ke: 3, waktu: "09.20-10.00" },
     { tipe: "NON_PBM", jam_ke: null, waktu: "10.00-10.15", label: "ISTIRAHAT" },
-    { tipe: "PBM", jam_ke: 5, waktu: "10.15-10.55" },
-    { tipe: "PBM", jam_ke: 6, waktu: "10.55-11.35" },
-    { tipe: "PBM", jam_ke: 7, waktu: "11.35-12.15" },
+    { tipe: "PBM", jam_ke: 4, waktu: "10.15-10.55" },
+    { tipe: "PBM", jam_ke: 5, waktu: "10.55-11.35" },
+    { tipe: "PBM", jam_ke: 6, waktu: "11.35-12.15" },
     { tipe: "NON_PBM", jam_ke: null, waktu: "12.15-12.30", label: "SHALAT DZUHUR" },
-    { tipe: "PBM", jam_ke: 8, waktu: "12.30-13.00" },
-    { tipe: "PBM", jam_ke: 9, waktu: "13.00-13.30" },
-    { tipe: "PBM", jam_ke: 10, waktu: "13.30-14.00" },
+    { tipe: "PBM", jam_ke: 7, waktu: "12.30-13.00" },
+    { tipe: "PBM", jam_ke: 8, waktu: "13.00-13.30" },
+    { tipe: "PBM", jam_ke: 9, waktu: "13.30-14.00" },
     { tipe: "NON_PBM", jam_ke: null, waktu: "14.00-14.15", label: "APEL SIANG" }
   ],
   SELASA: [
