@@ -1021,6 +1021,10 @@ function updateCellJP(guruIdx, mapelIdx, rombelKey, rawVal) {
   guru.jp_mapel[mapelIdx].jp_rombel[rombelKey] = val;
   ensureGuruMapelRows(guru);
   renderMatrix();
+  saveToLocalCache();
+  updateKPI();
+  renderAuditAlokasiMapel();
+}
 }
 
 function updateKPI() {
@@ -2422,5 +2426,333 @@ async function syncGuruWaliToSupabase(silent = false) {
       btn.disabled = false;
       btn.textContent = "☁️ Sync Rekap Guru Wali";
     }
+  }
+}
+/* =========================================================================
+   FITUR AUDIT TOTAL JAM PER MAPEL PER KELAS, NAMA GURU & ATUR ALOKASI JP
+   ========================================================================= */
+
+const ALOKASI_MAPEL_STORAGE_KEY = "esk_target_alokasi_mapel_v1";
+
+function getAlokasiMapelTargets() {
+  if (appState.dokumen && appState.dokumen.alokasi_mapel_targets) {
+    return appState.dokumen.alokasi_mapel_targets;
+  }
+  try {
+    const raw = localStorage.getItem(ALOKASI_MAPEL_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    if (appState.dokumen) appState.dokumen.alokasi_mapel_targets = parsed;
+    return parsed;
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveAlokasiMapelTargets(targets) {
+  if (appState.dokumen) {
+    appState.dokumen.alokasi_mapel_targets = targets;
+  }
+  try {
+    localStorage.setItem(ALOKASI_MAPEL_STORAGE_KEY, JSON.stringify(targets));
+  } catch (e) {
+    console.warn("Gagal menyimpan target alokasi mapel:", e);
+  }
+  saveToLocalCache();
+}
+
+function updateTargetAlokasiMapel(mapelKey, rombelKey, rawVal) {
+  const targets = getAlokasiMapelTargets();
+  if (!targets[mapelKey]) targets[mapelKey] = {};
+  const val = Math.max(0, parseInt(rawVal, 10) || 0);
+  targets[mapelKey][rombelKey] = val;
+  saveAlokasiMapelTargets(targets);
+  renderAuditAlokasiMapel();
+}
+
+function terapkanTargetSatuTingkat(mapelKey, prefixTingkat) {
+  const labelTingkat = prefixTingkat.replace("_", "").toUpperCase();
+  const input = prompt(
+    `Masukkan target/maksimal JP untuk "${mapelKey}" pada seluruh jurusan KELAS ${labelTingkat} (TKR, TKJ, PHL, APPL):\n(Isi 0 untuk mengosongkan target)`,
+    "4"
+  );
+  if (input === null) return;
+  const val = Math.max(0, parseInt(input, 10) || 0);
+  const targets = getAlokasiMapelTargets();
+  if (!targets[mapelKey]) targets[mapelKey] = {};
+
+  ROMBEL_KEYS.forEach(r => {
+    if (r.key.startsWith(prefixTingkat)) {
+      targets[mapelKey][r.key] = val;
+    }
+  });
+
+  saveAlokasiMapelTargets(targets);
+  renderAuditAlokasiMapel();
+}
+
+function injectAuditAlokasiMapelUI() {
+  if (document.getElementById("auditAlokasiMapelCard")) return;
+
+  const matrixBody = document.getElementById("matrixBody");
+  if (!matrixBody) return;
+  const matrixCard = matrixBody.closest(".card") || matrixBody.closest(".table-responsive")?.parentElement;
+  if (!matrixCard || !matrixCard.parentNode) return;
+
+  const section = document.createElement("div");
+  section.id = "auditAlokasiMapelCard";
+  section.className = "card";
+  section.style.cssText = "margin-top:16px; border-top:4px solid #0f4c81;";
+  section.innerHTML = `
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
+      <div>
+        <h3 style="margin:0; color:#0f4c81;">📊 Rekap Total Jam & Atur Alokasi per Mata Pelajaran per Kelas</h3>
+        <small class="text-muted">
+          Memantau total jam & guru pengampu tiap mapel per rombel berdasarkan mode aktif (<strong>SK</strong> / <strong>Lapangan</strong>).
+          Isi angka <strong>Target JP</strong> di kotak kecil setiap kolom kelas untuk memvalidasi batas maksimal jam.
+        </small>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+        <input type="text" id="searchAuditMapel" class="form-control" style="width:200px;" placeholder="Cari mapel atau nama guru..." />
+        <select id="filterTingkatAuditMapel" class="form-control" style="width:140px;">
+          <option value="ALL">Semua Kelas (X–XII)</option>
+          <option value="x_">Kelas X saja</option>
+          <option value="xi_">Kelas XI saja</option>
+          <option value="xii_">Kelas XII saja</option>
+        </select>
+        <select id="filterStatusAuditMapel" class="form-control" style="width:175px;">
+          <option value="ALL">Semua Status Alokasi</option>
+          <option value="SELISIH">⚠️ Belum Pas (Kurang/Lebih)</option>
+          <option value="PAS">✅ Sudah Pas Target</option>
+          <option value="TERISI">📘 Ada Guru Mengajar</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="auditAlokasiRingkasanBadge" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;"></div>
+
+    <div class="table-responsive" style="max-height:540px;">
+      <table class="matrix-table" style="font-size:8.5pt;">
+        <thead id="auditAlokasiHead"></thead>
+        <tbody id="auditAlokasiBody"></tbody>
+      </table>
+    </div>
+  `;
+
+  matrixCard.parentNode.insertBefore(section, matrixCard.nextSibling);
+
+  document.getElementById("searchAuditMapel")?.addEventListener("input", renderAuditAlokasiMapel);
+  document.getElementById("filterTingkatAuditMapel")?.addEventListener("change", renderAuditAlokasiMapel);
+  document.getElementById("filterStatusAuditMapel")?.addEventListener("change", renderAuditAlokasiMapel);
+}
+
+function renderAuditAlokasiMapel() {
+  injectAuditAlokasiMapelUI();
+  const thead = document.getElementById("auditAlokasiHead");
+  const tbody = document.getElementById("auditAlokasiBody");
+  const ringkasanEl = document.getElementById("auditAlokasiRingkasanBadge");
+  if (!thead || !tbody) return;
+
+  const tingkatFilter = document.getElementById("filterTingkatAuditMapel")?.value || "ALL";
+  const statusFilter = document.getElementById("filterStatusAuditMapel")?.value || "ALL";
+  const keyword = (document.getElementById("searchAuditMapel")?.value || "").toLowerCase().trim();
+
+  const visibleRombels = ROMBEL_KEYS.filter(r => tingkatFilter === "ALL" || r.key.startsWith(tingkatFilter));
+
+  // Render Header Dinamis sesuai Filter Tingkat
+  let groupHeaders = "";
+  if (tingkatFilter === "ALL") {
+    groupHeaders = `
+      <th colspan="4" class="grp-x">KELAS X</th>
+      <th colspan="4" class="grp-xi">KELAS XI</th>
+      <th colspan="4" class="grp-xii">KELAS XII</th>
+    `;
+  } else {
+    const labelGrp = tingkatFilter === "x_" ? "KELAS X" : (tingkatFilter === "xi_" ? "KELAS XI" : "KELAS XII");
+    const clsGrp = tingkatFilter === "x_" ? "grp-x" : (tingkatFilter === "xi_" ? "grp-xi" : "grp-xii");
+    groupHeaders = `<th colspan="${visibleRombels.length}" class="${clsGrp}">${labelGrp}</th>`;
+  }
+
+  thead.innerHTML = `
+    <tr>
+      <th rowspan="2" style="width:42px;">Kode</th>
+      <th rowspan="2" style="min-width:210px;">Mata Pelajaran & Pintasan Target</th>
+      ${groupHeaders}
+      <th rowspan="2" style="width:75px;">Total JP</th>
+    </tr>
+    <tr>
+      ${visibleRombels.map(r => `<th style="min-width:95px;">${r.label.replace(/^(X|XI|XII)\s+/, "")}</th>`).join("")}
+    </tr>
+  `;
+
+  // Kumpulkan daftar mapel unik dari MASTER_KODE_MAPEL (config.js) + mapel di matriks aktif
+  const activeList = getActiveTugasList().filter(g => g.status_aktif !== "Pensiun");
+  const targets = getAlokasiMapelTargets();
+  const mapelCatalog = new Map();
+
+  getMasterMapelListFromConfig().forEach(m => {
+    mapelCatalog.set(m.nama.toLowerCase(), {
+      kode: m.kode,
+      nama: m.nama,
+      perRombel: {}
+    });
+  });
+
+  // Agregasi jam dan nama guru per mapel per rombel
+  activeList.forEach(g => {
+    const mapelRows = ensureGuruMapelRows(g);
+    const namaSingkat = g.nama_guru.split(",")[0].trim();
+
+    mapelRows.forEach(mObj => {
+      const namaMapel = (mObj.mapel || "").trim();
+      if (!namaMapel || namaMapel === "-") return;
+      const key = namaMapel.toLowerCase();
+
+      if (!mapelCatalog.has(key)) {
+        mapelCatalog.set(key, {
+          kode: deteksiKodeMapelDariConfig(namaMapel),
+          nama: namaMapel,
+          perRombel: {}
+        });
+      }
+
+      const entry = mapelCatalog.get(key);
+      ROMBEL_KEYS.forEach(r => {
+        const jp = Number(mObj.jp_rombel?.[r.key] || 0);
+        if (jp > 0) {
+          if (!entry.perRombel[r.key]) {
+            entry.perRombel[r.key] = { totalJP: 0, gurus: [] };
+          }
+          entry.perRombel[r.key].totalJP += jp;
+          entry.perRombel[r.key].gurus.push({
+            nama: namaSingkat,
+            namaLengkap: g.nama_guru,
+            jp: jp
+          });
+        }
+      });
+    });
+  });
+
+  let countPas = 0;
+  let countKurang = 0;
+  let countLebih = 0;
+
+  const rowsHtml = Array.from(mapelCatalog.values()).map(item => {
+    const mapelTargets = targets[item.nama] || {};
+    let rowTotalActual = 0;
+    let rowTotalTarget = 0;
+    let hasSelisih = false;
+    let hasPas = false;
+    let hasActual = false;
+
+    const allGuruNamesInRow = [];
+    visibleRombels.forEach(r => {
+      const cellData = item.perRombel[r.key];
+      const actual = cellData ? cellData.totalJP : 0;
+      const target = Number(mapelTargets[r.key] || 0);
+
+      rowTotalActual += actual;
+      rowTotalTarget += target;
+      if (actual > 0) hasActual = true;
+      if (cellData) {
+        cellData.gurus.forEach(gr => allGuruNamesInRow.push(gr.namaLengkap));
+      }
+
+      if (target > 0) {
+        if (actual === target) {
+          hasPas = true;
+          countPas++;
+        } else {
+          hasSelisih = true;
+          if (actual < target) countKurang++;
+          else countLebih++;
+        }
+      }
+    });
+
+    if (keyword) {
+      const matchMapel = item.nama.toLowerCase().includes(keyword) || item.kode.toLowerCase() === keyword;
+      const matchGuru = allGuruNamesInRow.some(nm => nm.toLowerCase().includes(keyword));
+      if (!matchMapel && !matchGuru) return "";
+    }
+
+    if (statusFilter === "SELISIH" && !hasSelisih) return "";
+    if (statusFilter === "PAS" && !hasPas) return "";
+    if (statusFilter === "TERISI" && !hasActual) return "";
+
+    const safeMapelArg = item.nama.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+
+    const cellsHtml = visibleRombels.map(r => {
+      const cellData = item.perRombel[r.key];
+      const actual = cellData ? cellData.totalJP : 0;
+      const target = Number(mapelTargets[r.key] || 0);
+
+      let bgStyle = "";
+      let statusBadge = "";
+      if (target > 0) {
+        if (actual === target) {
+          bgStyle = "background:#dcfce7; color:#166534;";
+          statusBadge = `<span style="font-weight:700;">✅ ${actual}/${target}</span>`;
+        } else if (actual < target) {
+          bgStyle = "background:#fef9c3; color:#854d0e;";
+          statusBadge = `<span style="font-weight:700;">⚠️ ${actual}/${target}</span>`;
+        } else {
+          bgStyle = "background:#fee2e2; color:#991b1b;";
+          statusBadge = `<span style="font-weight:700;">⛔ ${actual}/${target}</span>`;
+        }
+      } else {
+        bgStyle = actual > 0 ? "background:#f8fafc;" : "";
+        statusBadge = actual > 0 ? `<strong>${actual} JP</strong>` : `<span class="text-muted">-</span>`;
+      }
+
+      const guruListHtml = (cellData && cellData.gurus.length > 0)
+        ? cellData.gurus.map(gr => `<div style="font-size:7.5pt; line-height:1.15; color:#1e293b; margin-top:2px;" title="${gr.namaLengkap} (${gr.jp} JP)">• ${gr.nama}${cellData.gurus.length > 1 ? ` (${gr.jp})` : ""}</div>`).join("")
+        : "";
+
+      return `
+        <td style="vertical-align:top; padding:4px; ${bgStyle}">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:3px; border-bottom:1px dashed rgba(0,0,0,0.12); padding-bottom:2px;">
+            <div>${statusBadge}</div>
+            <input type="number" min="0" max="40"
+              value="${target || ""}"
+              placeholder="Max"
+              title="Target/Maksimal JP ${item.nama} di ${r.label}"
+              style="width:38px; padding:1px 2px; font-size:7.5pt; text-align:center; border:1px solid #cbd5e1; border-radius:3px; background:#fff;"
+              onchange="updateTargetAlokasiMapel('${safeMapelArg}', '${r.key}', this.value)" />
+          </div>
+          ${guruListHtml}
+        </td>
+      `;
+    }).join("");
+
+    return `
+      <tr>
+        <td class="cell-center"><strong>${item.kode}</strong></td>
+        <td style="vertical-align:top;">
+          <strong>${item.nama}</strong>
+          <div style="display:flex; gap:3px; flex-wrap:wrap; margin-top:4px;">
+            <button type="button" class="btn btn-outline btn-sm" style="padding:1px 5px; font-size:7pt;" onclick="terapkanTargetSatuTingkat('${safeMapelArg}', 'x_')" title="Set target JP sekaligus untuk semua jurusan Kelas X">Set X</button>
+            <button type="button" class="btn btn-outline btn-sm" style="padding:1px 5px; font-size:7pt;" onclick="terapkanTargetSatuTingkat('${safeMapelArg}', 'xi_')" title="Set target JP sekaligus untuk semua jurusan Kelas XI">Set XI</button>
+            <button type="button" class="btn btn-outline btn-sm" style="padding:1px 5px; font-size:7pt;" onclick="terapkanTargetSatuTingkat('${safeMapelArg}', 'xii_')" title="Set target JP sekaligus untuk semua jurusan Kelas XII">Set XII</button>
+          </div>
+        </td>
+        ${cellsHtml}
+        <td class="cell-center cell-bold" style="vertical-align:middle;">
+          ${rowTotalActual} JP
+          ${rowTotalTarget > 0 ? `<br/><small class="text-muted">Target: ${rowTotalTarget}</small>` : ""}
+        </td>
+      </tr>
+    `;
+  }).join("");
+
+  tbody.innerHTML = rowsHtml || `<tr><td colspan="${visibleRombels.length + 3}" class="cell-center text-muted" style="padding:14px;">Tidak ada mata pelajaran yang sesuai dengan filter.</td></tr>`;
+
+  if (ringkasanEl) {
+    ringkasanEl.innerHTML = `
+      <span class="badge badge-info">Mode Aktif: ${appState.activeMode}</span>
+      <span class="badge badge-ok">✅ Sesuai Target: ${countPas} sel</span>
+      <span class="badge badge-warn">⚠️ Kurang dari Target: ${countKurang} sel</span>
+      <span class="badge badge-danger">⛔ Melebihi Target: ${countLebih} sel</span>
+    `;
   }
 }
