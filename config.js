@@ -62,7 +62,7 @@ const MASTER_TUGAS_TAMBAHAN = [
   { nama: "Petugas Piket", jp: 1 }
 ];
 const MASTER_KODE_MAPEL = [
-  { kode: "A", nama: "Pendidikan Agama Islam & Budi Pekerti" },
+  { kode: "A", nama: "Pendidikan Agama Islam dan Budi Pekerti" },
   { kode: "B", nama: "Pendidikan Pancasila" },
   { kode: "C", nama: "Bahasa Indonesia" },
   { kode: "D", nama: "Matematika" },
@@ -70,17 +70,23 @@ const MASTER_KODE_MAPEL = [
   { kode: "F", nama: "Bahasa Inggris" },
   { kode: "G", nama: "Seni Rupa" },
   { kode: "H", nama: "Muatan Lokal Potensi Daerah" },
-  { kode: "J", nama: "Pendidikan Jasmani Olahraga dan Kesehatan (PJOK)" },
+  { kode: "J", nama: "Pendidikan Jasmani Olahraga dan Kesehatan" },
   { kode: "K", nama: "Informatika" },
   { kode: "L", nama: "Projek Ilmu Pengetahuan Alam dan Sosial (IPAS)" },
   { kode: "M", nama: "Kreativitas, Inovasi dan Kewirausahaan (KIK)" },
   { kode: "N", nama: "Dasar-Dasar Program Keahlian" },
-  { kode: "O", nama: "Teknik Kendaraan Ringan Fase F (Kelas XI-XII)" },
-  { kode: "P", nama: "Teknik Komputer dan Jaringan Fase F (Kelas XI-XII)" },
-  { kode: "Q", nama: "Agribisnis Perikanan Air Payau dan Laut Fase F (Kelas XI-XII)" },
-  { kode: "R", nama: "Perhotelan Fase F (Kelas XI-XII)" },
-  { kode: "S", nama: "Bimbingan dan Konseling (Bimbingan Klasikal)" },
-  { kode: "T", nama: "Praktek Kerja Lapangan (Pembimbingan Laporan/Evaluasi)" }
+  { kode: "O", nama: "Dasar-Dasar Program Keahlian" },
+  { kode: "P", nama: "Dasar-Dasar Program Keahlian" },
+  { kode: "Q", nama: "Dasar-Dasar Program Keahlian" },
+  { kode: "R", nama: "Teknik Kendaraan Ringan Fase F" },
+  { kode: "S", nama: "Teknik Komputer dan Jaringan Fase F" },
+  { kode: "T", nama: "Agribisnis Perikanan Air Payau & Laut Fase F" },
+  { kode: "U", nama: "Perhotelan Fase F" },
+  { kode: "V", nama: "Fisika (Mapel Pilihan)" },
+  { kode: "W", nama: "Biologi (Mapel Pilihan)" },
+  { kode: "X", nama: "Bahasa Indonesia Tingkat Lanjut (Mapel Pilihan)" },
+  { kode: "Y", nama: "Bimbingan dan Konseling (Bimbingan Klasikal)" },
+  { kode: "Z", nama: "Praktek Kerja Lapangan (Pembimbingan Laporan/Evaluasi)" }
 ];
 
 const JADWAL_TEMPLATE_WAKTU = {
