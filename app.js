@@ -9,7 +9,7 @@ const LOCAL_CACHE_KEY = "esk_smkn1_wakatobi_cache_v5";
 let appState = {
   activeMode: "SK",
   dokumen: null,
-  tugas: [],
+  tugas: [],f
   tugas_lapangan: [],
   guru_wali: [],
   piket: [],
@@ -1562,6 +1562,32 @@ function removeAnggotaPiket(pIdx, aIdx) {
    (Nomor Urut Guru & Kode Guru diambil langsung dari Pembagian Tugas Lapangan)
    ========================================================================= */
 
+function pecahAlokasiTanpaSatuJP(totalJP) {
+  let sisa = Math.max(0, parseInt(totalJP, 10) || 0);
+  if (sisa === 0) return [];
+  if (sisa === 1) return [1]; // Hanya terjadi bila alokasi asli memang 1 JP
+
+  const blokList = [];
+  // Ambil blok 3 JP selama sisa >= 5 atau sisa === 3
+  // Jika sisa === 4, sisakan untuk dipecah menjadi 2 + 2 (bukan 3 + 1)
+  while (sisa > 0) {
+    if (sisa === 4) {
+      blokList.push(2, 2);
+      sisa = 0;
+    } else if (sisa === 2) {
+      blokList.push(2);
+      sisa = 0;
+    } else if (sisa >= 3) {
+      blokList.push(3);
+      sisa -= 3;
+    } else {
+      blokList.push(sisa);
+      sisa = 0;
+    }
+  }
+  return blokList;
+}
+
 function autoGenerateJadwalHarian() {
   const sumberTugas = getTugasLapanganList();
   const hariList = Object.keys(JADWAL_TEMPLATE_WAKTU);
@@ -1577,9 +1603,7 @@ function autoGenerateJadwalHarian() {
     guruTotalJP[kode] = ROMBEL_KEYS.reduce((sum, r) => sum + Number(g.jp_rombel?.[r.key] || 0), 0);
   });
 
-  // Susun paket blok pertemuan:
-  // - Alokasi 3 JP dipertahankan utuh 3 JP berturut-turut (tidak dipisah)
-  // - Alokasi > 3 JP dipecah menjadi kombinasi blok 3 JP / 2 JP (misal: 4 JP -> 2+2, 5 JP -> 3+2, 6 JP -> 3+3)
+  // Susun paket blok pertemuan tanpa sisa 1 JP (hanya blok 3 JP dan 2 JP)
   const allPackages = [];
   sumberTugas.forEach((g, idx) => {
     const nomorUrutLapangan = idx + 1;
@@ -1589,16 +1613,9 @@ function autoGenerateJadwalHarian() {
     mapelRows.forEach(mObj => {
       const kodeMapel = deteksiKodeMapelDariConfig(mObj.mapel);
       ROMBEL_KEYS.forEach(r => {
-        let sisaJP = Number(mObj.jp_rombel?.[r.key] || 0);
-        while (sisaJP > 0) {
-          let blok = 1;
-          if (sisaJP === 3 || sisaJP === 5 || sisaJP >= 6) {
-            blok = 3;
-          } else if (sisaJP >= 2) {
-            blok = 2;
-          } else {
-            blok = 1;
-          }
+        const alokasi = Number(mObj.jp_rombel?.[r.key] || 0);
+        const daftarBlok = pecahAlokasiTanpaSatuJP(alokasi);
+        daftarBlok.forEach(blok => {
           allPackages.push({
             rombelKey: r.key,
             kode_mapel: kodeMapel,
@@ -1606,8 +1623,7 @@ function autoGenerateJadwalHarian() {
             nama_guru: g.nama_guru,
             durasi: blok
           });
-          sisaJP -= blok;
-        }
+        });
       });
     });
   });
@@ -1648,7 +1664,7 @@ function autoGenerateJadwalHarian() {
   const jadwalBaru = buatGridKosong();
   const paketTertunda = [];
 
-  // LAPIS 1: Tempatkan seluruh paket utuh (3 JP utuh, 2 JP utuh, 1 JP) tanpa memotong blok 3 JP
+  // LAPIS 1: Tempatkan seluruh paket utuh (3 JP utuh, 2 JP utuh) tanpa memotong blok
   for (const paket of allPackages) {
     let ditempatkan = false;
 
@@ -1685,7 +1701,7 @@ function autoGenerateJadwalHarian() {
     }
   }
 
-  // LAPIS 2: Jika masih ada paket 3 JP / 2 JP utuh yang terhalang, coba geser/tukar blok atau isi celah tersisa
+  // LAPIS 2: Auto-Swap Blok Utuh (3 JP / 2 JP tetap dijaga utuh, tidak dipecah menjadi 1 JP)
   const allPbmPositions = [];
   hariList.forEach(hari => {
     jadwalBaru[hari].forEach((row, rIdx) => {
@@ -1693,11 +1709,10 @@ function autoGenerateJadwalHarian() {
     });
   });
 
-  const sisaSatuan = [];
+  const masihTertinggal = [];
   for (const paket of paketTertunda) {
     let masukBlokUtuh = false;
 
-    // Coba tukar (SWAP) blok kontinu dengan penghuni slot di rombel yang sama agar blok 3 JP/2 JP tetap utuh
     for (const hari of hariList) {
       const hariRows = jadwalBaru[hari];
       const pbmIndices = [];
@@ -1707,11 +1722,9 @@ function autoGenerateJadwalHarian() {
         const sliceIdx = pbmIndices.slice(i, i + paket.durasi);
         if (paket.durasi > 1 && !isBlokKontinuTanpaJeda(hariRows, sliceIdx)) continue;
 
-        // Pastikan guru paket baru bebas bentrok pada seluruh jam di sliceIdx
         const guruBebasDiSlice = sliceIdx.every(rIdx => !isGuruBentrok(hariRows[rIdx], paket.kode_guru, paket.rombelKey));
         if (!guruBebasDiSlice) continue;
 
-        // Kumpulkan sel terisi pada sliceIdx yang perlu dipindahkan ke slot kosong lain
         const selTerisi = sliceIdx.filter(rIdx => hariRows[rIdx].slots[paket.rombelKey].length === 1);
         const selKosongLain = allPbmPositions.filter(pos =>
           !(pos.hari === hari && sliceIdx.includes(pos.rIdx)) &&
@@ -1758,51 +1771,8 @@ function autoGenerateJadwalHarian() {
     }
 
     if (!masukBlokUtuh) {
-      for (let u = 0; u < paket.durasi; u++) {
-        sisaSatuan.push({
-          rombelKey: paket.rombelKey,
-          kode_mapel: paket.kode_mapel,
-          kode_guru: paket.kode_guru,
-          nama_guru: paket.nama_guru
-        });
-      }
+      masihTertinggal.push(paket);
     }
-  }
-
-  // LAPIS 3: Penempatan darurat satuan bila semua jendela 3 jam kontinu di rombel sudah penuh
-  const masihTertinggal = [];
-  for (const unit of sisaSatuan) {
-    let masuk = false;
-    for (const pos of allPbmPositions) {
-      const baris = jadwalBaru[pos.hari][pos.rIdx];
-      if (baris.slots[unit.rombelKey].length === 0 && !isGuruBentrok(baris, unit.kode_guru)) {
-        baris.slots[unit.rombelKey].push({ kode_mapel: unit.kode_mapel, kode_guru: unit.kode_guru });
-        masuk = true;
-        break;
-      }
-    }
-    if (!masuk) {
-      const slotKosongRombel = allPbmPositions.filter(pos => jadwalBaru[pos.hari][pos.rIdx].slots[unit.rombelKey].length === 0);
-      const slotTerisiRombel = allPbmPositions.filter(pos => jadwalBaru[pos.hari][pos.rIdx].slots[unit.rombelKey].length === 1);
-      for (const posKosong of slotKosongRombel) {
-        const barisKosong = jadwalBaru[posKosong.hari][posKosong.rIdx];
-        for (const posTerisi of slotTerisiRombel) {
-          const barisTerisi = jadwalBaru[posTerisi.hari][posTerisi.rIdx];
-          const penghuni = barisTerisi.slots[unit.rombelKey][0];
-          if (
-            !isGuruBentrok(barisTerisi, unit.kode_guru, unit.rombelKey) &&
-            !isGuruBentrok(barisKosong, penghuni.kode_guru, unit.rombelKey)
-          ) {
-            barisKosong.slots[unit.rombelKey] = [{ ...penghuni }];
-            barisTerisi.slots[unit.rombelKey] = [{ kode_mapel: unit.kode_mapel, kode_guru: unit.kode_guru }];
-            masuk = true;
-            break;
-          }
-        }
-        if (masuk) break;
-      }
-    }
-    if (!masuk) masihTertinggal.push(unit);
   }
 
   appState.jadwal_harian = jadwalBaru;
@@ -1811,12 +1781,14 @@ function autoGenerateJadwalHarian() {
 
   if (masihTertinggal.length > 0) {
     const detail = masihTertinggal
-      .slice(0, 5)
-      .map(u => `• ${u.rombelKey.replace("_", " ")}: Mapel ${u.kode_mapel} (Guru #${u.kode_guru} - ${u.nama_guru})`)
+      .slice(0, 6)
+      .map(p => `• ${p.rombelKey.replace("_", " ")}: Mapel ${p.kode_mapel} (${p.durasi} JP utuh) — Guru #${p.kode_guru} (${p.nama_guru})`)
       .join("\n");
-    alert(`Jadwal di-generate dengan ${masihTertinggal.length} JP yang belum dapat masuk karena guru mengajar bersamaan di kelas lain:\n\n${detail}`);
+    alert(
+      `Jadwal di-generate dengan blok 2 JP & 3 JP utuh, namun terdapat ${masihTertinggal.length} blok yang belum mendapat jendela kontinu bebas bentrok:\n\n${detail}\n\nBapak dapat mengatur ulang posisi blok secara manual dengan mengklik sel pada tabel jadwal.`
+    );
   } else {
-    alert("Berhasil! Jadwal Pelajaran Harian di-generate dengan blok 3 JP dipertahankan utuh (0 bentrok & seluruh alokasi masuk)!");
+    alert("Sempurna! Seluruh alokasi mapel masuk 100% dengan blok 2 JP & 3 JP utuh (tanpa ada 1 JP berdiri sendiri dan 0 bentrok)!");
   }
 }
 
