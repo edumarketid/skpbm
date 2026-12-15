@@ -1,10 +1,12 @@
 // =========================================================================
 // APP.JS UTUH — E-SK PEMBAGIAN TUGAS & JADWAL PBM SMKN 1 WAKATOBI
-// (Mapel membaca MASTER_KODE_MAPEL config.js, Kode Guru Jadwal mengikuti
-//  nomor urut Pembagian Tugas Lapangan, & Blok 2 JP / 3 JP Utuh)
+// (Mapel membaca config.js, Kode Guru dari Tugas Lapangan, Audit Alokasi
+//  Mapel per Kelas, & Kunci Hari/Jam Mengajar Guru)
 // =========================================================================
 
-const LOCAL_CACHE_KEY = "esk_smkn1_wakatobi_cache_v5";
+const LOCAL_CACHE_KEY = "esk_smkn1_wakatobi_cache_v6";
+const ALOKASI_MAPEL_STORAGE_KEY = "esk_target_alokasi_mapel_v1";
+const KUNCI_JADWAL_STORAGE_KEY = "esk_kunci_jadwal_guru_v1";
 
 let appState = {
   activeMode: "SK",
@@ -14,7 +16,8 @@ let appState = {
   guru_wali: [],
   piket: [],
   sk_wakasek: null,
-  jadwal_harian: null
+  jadwal_harian: null,
+  kunci_jadwal: []
 };
 
 let allPeriods = [];
@@ -224,6 +227,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   initTabs();
   initSelectTugasDropdown();
   ensureModalMapelPickerUI();
+  injectAuditAlokasiMapelUI();
+  injectKunciJadwalGuruUI();
   bindEvents();
   await loadInitialData();
 });
@@ -389,7 +394,8 @@ function bindEvents() {
         guru_wali: JSON.parse(JSON.stringify(SEED_GANJIL_2026.guru_wali)),
         piket: JSON.parse(JSON.stringify(SEED_GANJIL_2026.piket)),
         sk_wakasek: appState.sk_wakasek,
-        jadwal_harian: null
+        jadwal_harian: null,
+        kunci_jadwal: getKunciJadwalList()
       };
       renderAll();
     } else {
@@ -405,6 +411,7 @@ async function loadInitialData() {
   const cached = loadFromLocalCache();
   if (cached && cached.dokumen) {
     appState = cached;
+    if (!Array.isArray(appState.kunci_jadwal)) appState.kunci_jadwal = getKunciJadwalList();
     renderAll();
   } else {
     loadDefaultGenapFromSeed();
@@ -501,7 +508,8 @@ function transformGanjilToGenap(ganjilData) {
     guru_wali: clone.guru_wali,
     piket: clone.piket,
     sk_wakasek: appState.sk_wakasek || null,
-    jadwal_harian: null
+    jadwal_harian: null,
+    kunci_jadwal: getKunciJadwalList()
   };
 }
 
@@ -569,7 +577,8 @@ async function loadPeriodFromSupabase(skId) {
       guru_wali: resWali.data || [],
       piket: resPiket.data || [],
       sk_wakasek: appState.sk_wakasek || null,
-      jadwal_harian: jadwalObj
+      jadwal_harian: jadwalObj,
+      kunci_jadwal: getKunciJadwalList()
     };
     renderAll();
     if (badge) {
@@ -807,6 +816,7 @@ function renderAll() {
   renderGuruWali();
   renderPiket();
   renderWakasekCards();
+  renderKunciJadwalPanel();
   if (appState.jadwal_harian) renderJadwalHarianGrid();
   updateKPI();
   saveToLocalCache();
@@ -875,6 +885,7 @@ function moveGuruOrder(idx, arah) {
   }
 
   renderMatrix();
+  renderKunciJadwalPanel();
 }
 
 function toggleStatusPensiun(idx) {
@@ -884,6 +895,7 @@ function toggleStatusPensiun(idx) {
   g.status_aktif = isPensiun ? "Aktif" : "Pensiun";
   g.keterangan = !isPensiun ? "PENSIUN SEMESTER GENAP — Slot JP perlu dialihkan" : "";
   renderMatrix();
+  renderKunciJadwalPanel();
 }
 
 function renderMatrix() {
@@ -971,6 +983,7 @@ function renderMatrix() {
           </div>
           <div style="display:flex; gap:2px; justify-content:center;">
             <button class="btn btn-outline btn-sm" onclick="openModalGuru(${idx})" title="Edit Mapel & Tugas">✏️</button>
+            <button class="btn btn-outline btn-sm" onclick="bukaKunciJadwalUntukGuru(${idx})" ${isPensiun ? "disabled" : ""} title="Atur / Kunci Hari & Jam Mengajar Guru Ini">📌</button>
             <button class="btn ${isPensiun ? "btn-success" : "btn-danger"} btn-sm" onclick="toggleStatusPensiun(${idx})" title="Tandai Guru Pensiun / Aktif">
               ${isPensiun ? "↩️" : "🏖️"}
             </button>
@@ -1010,6 +1023,7 @@ function renderMatrix() {
   `;
   saveToLocalCache();
   updateKPI();
+  renderAuditAlokasiMapel();
 }
 
 function updateCellJP(guruIdx, mapelIdx, rombelKey, rawVal) {
@@ -1021,9 +1035,6 @@ function updateCellJP(guruIdx, mapelIdx, rombelKey, rawVal) {
   guru.jp_mapel[mapelIdx].jp_rombel[rombelKey] = val;
   ensureGuruMapelRows(guru);
   renderMatrix();
-  saveToLocalCache();
-  updateKPI();
-  renderAuditAlokasiMapel();
 }
 
 function updateKPI() {
@@ -1168,7 +1179,7 @@ function deleteGuruRow() {
 }
 
 /* =========================================================================
-   MANAJEMEN GURU WALI (LAMPIRAN III — FILTER EKSKLUSIF GURU & SISWA)
+   MANAJEMEN GURU WALI (LAMPIRAN III)
    ========================================================================= */
 
 function renderGuruWali() {
@@ -1551,8 +1562,290 @@ function removeAnggotaPiket(pIdx, aIdx) {
 }
 
 /* =========================================================================
+   FITUR KUNCI HARI & JAM MENGAJAR GURU (ACUAN PRIORITAS GENERATOR JADWAL)
+   ========================================================================= */
+
+function getKunciJadwalList() {
+  if (Array.isArray(appState.kunci_jadwal) && appState.kunci_jadwal.length > 0) {
+    return appState.kunci_jadwal;
+  }
+  try {
+    const raw = localStorage.getItem(KUNCI_JADWAL_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    appState.kunci_jadwal = Array.isArray(parsed) ? parsed : [];
+    return appState.kunci_jadwal;
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveKunciJadwalList(list) {
+  appState.kunci_jadwal = list;
+  try {
+    localStorage.setItem(KUNCI_JADWAL_STORAGE_KEY, JSON.stringify(list));
+  } catch (e) {
+    console.warn("Gagal menyimpan kunci jadwal:", e);
+  }
+  saveToLocalCache();
+}
+
+function bukaKunciJadwalUntukGuru(idx) {
+  const activeList = getActiveTugasList();
+  const guru = activeList[idx];
+  if (!guru) return;
+
+  // Aktifkan tab Jadwal Harian
+  const tabBtn = document.querySelector('.tab-btn[data-tab="tab-jadwal"]');
+  if (tabBtn) tabBtn.click();
+
+  injectKunciJadwalGuruUI();
+  renderKunciJadwalPanel();
+
+  const selGuru = document.getElementById("selKunciGuru");
+  if (selGuru) {
+    const namaNorm = normalisasiNamaPembanding(guru.nama_guru);
+    const optMatch = Array.from(selGuru.options).find(o => normalisasiNamaPembanding(o.value) === namaNorm);
+    if (optMatch) {
+      selGuru.value = optMatch.value;
+      onKunciGuruChange();
+    }
+  }
+
+  document.getElementById("kunciJadwalGuruCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function injectKunciJadwalGuruUI() {
+  if (document.getElementById("kunciJadwalGuruCard")) return;
+  const jadwalContainer = document.getElementById("jadwalHarianContainer");
+  if (!jadwalContainer || !jadwalContainer.parentNode) return;
+
+  const box = document.createElement("div");
+  box.id = "kunciJadwalGuruCard";
+  box.className = "card";
+  box.style.cssText = "margin-bottom:14px; border-left:4px solid #0f4c81; background:#f8fafc;";
+  box.innerHTML = `
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+      <div>
+        <h4 style="margin:0; color:#0f4c81;">📌 Atur & Kunci Hari Mengajar Guru (Acuan Auto-Generate)</h4>
+        <small class="text-muted">
+          Tentukan hari, rentang jam ke-, mapel, dan kelas yang wajib ditempati guru tertentu (misal: Senin Jam ke-1 s.d. 3 Mapel Agama di X TKR).
+          Slot yang dikunci akan diprioritaskan otomatis saat menekan <strong>⚡ Auto-Generate Jadwal Harian</strong>.
+        </small>
+      </div>
+      <button type="button" id="btnHapusSemuaKunciJadwal" class="btn btn-outline btn-sm" style="color:#b91c1c;">🗑️ Kosongkan Kunci</button>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:8px; align-items:end; margin-bottom:10px;">
+      <div>
+        <label style="font-size:8pt; font-weight:700;">1. Pilih Guru (Tugas Lapangan)</label>
+        <select id="selKunciGuru" class="form-control"></select>
+      </div>
+      <div>
+        <label style="font-size:8pt; font-weight:700;">2. Mata Pelajaran Diampu</label>
+        <select id="selKunciMapel" class="form-control"></select>
+      </div>
+      <div>
+        <label style="font-size:8pt; font-weight:700;">3. Kelas / Rombel</label>
+        <select id="selKunciRombel" class="form-control"></select>
+      </div>
+      <div>
+        <label style="font-size:8pt; font-weight:700;">4. Hari</label>
+        <select id="selKunciHari" class="form-control"></select>
+      </div>
+      <div>
+        <label style="font-size:8pt; font-weight:700;">5. Dari Jam Ke-</label>
+        <select id="selKunciJamMulai" class="form-control"></select>
+      </div>
+      <div>
+        <label style="font-size:8pt; font-weight:700;">6. Sampai Jam Ke-</label>
+        <select id="selKunciJamSelesai" class="form-control"></select>
+      </div>
+      <div>
+        <button type="button" id="btnTambahKunciJadwal" class="btn btn-primary" style="width:100%;">+ Kunci Jadwal</button>
+      </div>
+    </div>
+
+    <div id="daftarKunciJadwalChips" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+  `;
+
+  jadwalContainer.parentNode.insertBefore(box, jadwalContainer);
+
+  document.getElementById("selKunciGuru")?.addEventListener("change", onKunciGuruChange);
+  document.getElementById("selKunciHari")?.addEventListener("change", updateDropdownJamKunci);
+  document.getElementById("selKunciJamMulai")?.addEventListener("change", () => {
+    const mulai = parseInt(document.getElementById("selKunciJamMulai").value, 10) || 1;
+    const selSelesai = document.getElementById("selKunciJamSelesai");
+    if (selSelesai && parseInt(selSelesai.value, 10) < mulai) {
+      selSelesai.value = String(mulai);
+    }
+  });
+  document.getElementById("btnTambahKunciJadwal")?.addEventListener("click", tambahKunciJadwalGuru);
+  document.getElementById("btnHapusSemuaKunciJadwal")?.addEventListener("click", () => {
+    if (!confirm("Hapus seluruh daftar kunci jadwal guru?")) return;
+    saveKunciJadwalList([]);
+    renderKunciJadwalPanel();
+  });
+}
+
+function renderKunciJadwalPanel() {
+  injectKunciJadwalGuruUI();
+  const selGuru = document.getElementById("selKunciGuru");
+  const selRombel = document.getElementById("selKunciRombel");
+  const selHari = document.getElementById("selKunciHari");
+  if (!selGuru || !selRombel || !selHari) return;
+
+  const prevGuru = selGuru.value;
+  const lapanganList = getTugasLapanganList().filter(g => g.status_aktif !== "Pensiun");
+
+  selGuru.innerHTML = lapanganList.map((g, idx) =>
+    `<option value="${g.nama_guru}">[${idx + 1}] ${g.nama_guru}</option>`
+  ).join("");
+  if (prevGuru && Array.from(selGuru.options).some(o => o.value === prevGuru)) {
+    selGuru.value = prevGuru;
+  }
+
+  if (selRombel.options.length === 0 && typeof ROMBEL_KEYS !== "undefined") {
+    selRombel.innerHTML = ROMBEL_KEYS.map(r => `<option value="${r.key}">${r.label}</option>`).join("");
+  }
+
+  if (selHari.options.length === 0 && typeof JADWAL_TEMPLATE_WAKTU !== "undefined") {
+    selHari.innerHTML = Object.keys(JADWAL_TEMPLATE_WAKTU).map(h => `<option value="${h}">${h}</option>`).join("");
+  }
+
+  onKunciGuruChange();
+  updateDropdownJamKunci();
+  renderDaftarKunciChips();
+}
+
+function onKunciGuruChange() {
+  const selGuru = document.getElementById("selKunciGuru");
+  const selMapel = document.getElementById("selKunciMapel");
+  const selRombel = document.getElementById("selKunciRombel");
+  if (!selGuru || !selMapel) return;
+
+  const namaGuru = selGuru.value;
+  const lapanganList = getTugasLapanganList();
+  const guru = lapanganList.find(g => g.nama_guru === namaGuru);
+
+  let mapelOptions = [];
+  if (guru) {
+    const mRows = ensureGuruMapelRows(guru);
+    mapelOptions = mRows.map(m => m.mapel).filter(m => m && m !== "-");
+
+    // Otomatis pilih rombel pertama tempat guru tersebut memiliki jam mengajar
+    const firstActiveRombel = ROMBEL_KEYS.find(r => Number(guru.jp_rombel?.[r.key] || 0) > 0);
+    if (firstActiveRombel && selRombel) {
+      selRombel.value = firstActiveRombel.key;
+    }
+  }
+
+  if (mapelOptions.length === 0) {
+    mapelOptions = getMasterMapelListFromConfig().map(m => m.nama);
+  }
+
+  selMapel.innerHTML = mapelOptions.map(m => `<option value="${m}">${m}</option>`).join("");
+}
+
+function updateDropdownJamKunci() {
+  const hari = document.getElementById("selKunciHari")?.value || "SENIN";
+  const selMulai = document.getElementById("selKunciJamMulai");
+  const selSelesai = document.getElementById("selKunciJamSelesai");
+  if (!selMulai || !selSelesai || typeof JADWAL_TEMPLATE_WAKTU === "undefined") return;
+
+  const pbmSlots = (JADWAL_TEMPLATE_WAKTU[hari] || []).filter(s => s.tipe === "PBM");
+  const opts = pbmSlots.map(s => `<option value="${s.jam_ke}">Jam ke-${s.jam_ke} (${s.waktu})</option>`).join("");
+  selMulai.innerHTML = opts;
+  selSelesai.innerHTML = opts;
+  if (pbmSlots.length >= 3) {
+    selSelesai.value = String(pbmSlots[2].jam_ke);
+  }
+}
+
+function tambahKunciJadwalGuru() {
+  const namaGuru = document.getElementById("selKunciGuru")?.value || "";
+  const mapel = document.getElementById("selKunciMapel")?.value || "";
+  const rombelKey = document.getElementById("selKunciRombel")?.value || "x_tkr";
+  const hari = document.getElementById("selKunciHari")?.value || "SENIN";
+  const jamMulai = parseInt(document.getElementById("selKunciJamMulai")?.value, 10) || 1;
+  const jamSelesai = parseInt(document.getElementById("selKunciJamSelesai")?.value, 10) || jamMulai;
+
+  if (!namaGuru || !mapel) {
+    alert("Pilih Guru dan Mata Pelajaran terlebih dahulu.");
+    return;
+  }
+  if (jamSelesai < jamMulai) {
+    alert("Jam selesai tidak boleh lebih kecil dari jam mulai.");
+    return;
+  }
+
+  const list = getKunciJadwalList();
+
+  // Cek bentrok dengan kunci jadwal lain di hari & rentang jam yang sama
+  const bentrok = list.find(k => {
+    if (k.hari !== hari) return false;
+    const irisanJam = !(jamSelesai < k.jam_mulai || jamMulai > k.jam_selesai);
+    if (!irisanJam) return false;
+    return k.rombel_key === rombelKey || normalisasiNamaPembanding(k.nama_guru) === normalisasiNamaPembanding(namaGuru);
+  });
+
+  if (bentrok) {
+    alert(
+      `Bentrok dengan kunci jadwal yang sudah ada:\n` +
+      `• ${bentrok.nama_guru} — ${bentrok.mapel} (${bentrok.rombel_key.replace("_", " ").toUpperCase()})\n` +
+      `• Hari ${bentrok.hari} Jam ke-${bentrok.jam_mulai} s.d. ${bentrok.jam_selesai}`
+    );
+    return;
+  }
+
+  list.push({
+    id: "kunci_" + Date.now(),
+    nama_guru: namaGuru,
+    mapel: mapel,
+    rombel_key: rombelKey,
+    hari: hari,
+    jam_mulai: jamMulai,
+    jam_selesai: jamSelesai
+  });
+
+  saveKunciJadwalList(list);
+  renderDaftarKunciChips();
+  autoGenerateJadwalHarian(true);
+}
+
+function hapusKunciJadwalItem(idx) {
+  const list = getKunciJadwalList();
+  list.splice(idx, 1);
+  saveKunciJadwalList(list);
+  renderDaftarKunciChips();
+  autoGenerateJadwalHarian(true);
+}
+
+function renderDaftarKunciChips() {
+  const box = document.getElementById("daftarKunciJadwalChips");
+  if (!box) return;
+  const list = getKunciJadwalList();
+
+  if (list.length === 0) {
+    box.innerHTML = `<small class="text-muted">Belum ada jadwal guru yang dikunci (semua slot disusun otomatis oleh sistem).</small>`;
+    return;
+  }
+
+  box.innerHTML = list.map((k, idx) => {
+    const rombelLabel = (ROMBEL_KEYS.find(r => r.key === k.rombel_key)?.label) || k.rombel_key.toUpperCase();
+    const namaSingkat = k.nama_guru.split(",")[0];
+    const kodeMapel = deteksiKodeMapelDariConfig(k.mapel);
+    return `
+      <span class="tag-chip" style="background:#e0f2fe; border:1px solid #7dd3fc; color:#0c4a6e;">
+        📌 <strong>${k.hari}</strong> Jam ${k.jam_mulai}–${k.jam_selesai} | <strong>${rombelLabel}</strong>: [${kodeMapel}] ${k.mapel} (<em>${namaSingkat}</em>)
+        <button type="button" onclick="hapusKunciJadwalItem(${idx})" title="Hapus kunci jadwal ini">&times;</button>
+      </span>
+    `;
+  }).join("");
+}
+
+/* =========================================================================
    MESIN GENERATOR & CETAK JADWAL HARIAN
-   (Nomor Urut Guru dari Tugas Lapangan & Blok 2 JP / 3 JP Utuh)
+   (Prioritas Kunci Jadwal Guru + Blok 2 JP & 3 JP Utuh + Nomor Urut Lapangan)
    ========================================================================= */
 
 function pecahAlokasiTanpaSatuJP(totalJP) {
@@ -1579,9 +1872,58 @@ function pecahAlokasiTanpaSatuJP(totalJP) {
   return blokList;
 }
 
-function autoGenerateJadwalHarian() {
+function autoGenerateJadwalHarian(silent = false) {
   const sumberTugas = getTugasLapanganList();
   const hariList = Object.keys(JADWAL_TEMPLATE_WAKTU);
+
+  const buatGridKosong = () => {
+    const grid = {};
+    hariList.forEach(hari => {
+      grid[hari] = JADWAL_TEMPLATE_WAKTU[hari].map(slot => {
+        if (slot.tipe === "NON_PBM") return { ...slot };
+        const rowSlots = {};
+        ROMBEL_KEYS.forEach(r => rowSlots[r.key] = []);
+        return { ...slot, slots: rowSlots };
+      });
+    });
+    return grid;
+  };
+
+  const jadwalBaru = buatGridKosong();
+  const lockedCellSet = new Set(); // Format: "HARI|jam_ke|rombel_key"
+  const jatahTerkunciPerKunci = new Map(); // Format: "kodeGuru|kodeMapel|rombelKey" -> total JP yang sudah dikunci
+
+  // TAHAP 0: Terapkan seluruh Kunci Hari & Jam Mengajar Guru terlebih dahulu
+  const daftarKunci = getKunciJadwalList();
+  daftarKunci.forEach(k => {
+    const gIdx = sumberTugas.findIndex(g => normalisasiNamaPembanding(g.nama_guru) === normalisasiNamaPembanding(k.nama_guru));
+    if (gIdx === -1) return;
+    const guru = sumberTugas[gIdx];
+    if (guru.status_aktif === "Pensiun") return;
+
+    const kodeGuru = gIdx + 1;
+    const kodeMapel = deteksiKodeMapelDariConfig(k.mapel);
+    const hariRows = jadwalBaru[k.hari];
+    if (!hariRows) return;
+
+    let terpasangJP = 0;
+    hariRows.forEach(row => {
+      if (row.tipe === "PBM" && row.jam_ke >= k.jam_mulai && row.jam_ke <= k.jam_selesai) {
+        if (row.slots[k.rombel_key].length === 0) {
+          row.slots[k.rombel_key].push({
+            kode_mapel: kodeMapel,
+            kode_guru: kodeGuru,
+            locked: true
+          });
+          lockedCellSet.add(`${k.hari}|${row.jam_ke}|${k.rombel_key}`);
+          terpasangJP++;
+        }
+      }
+    });
+
+    const kunciKey = `${kodeGuru}|${kodeMapel}|${k.rombel_key}`;
+    jatahTerkunciPerKunci.set(kunciKey, (jatahTerkunciPerKunci.get(kunciKey) || 0) + terpasangJP);
+  });
 
   // Hitung total beban JP masing-masing guru
   const guruTotalJP = {};
@@ -1594,7 +1936,7 @@ function autoGenerateJadwalHarian() {
     guruTotalJP[kode] = ROMBEL_KEYS.reduce((sum, r) => sum + Number(g.jp_rombel?.[r.key] || 0), 0);
   });
 
-  // Susun paket blok pertemuan tanpa 1 JP berdiri sendiri (hanya 3 JP & 2 JP)
+  // Susun paket sisa jam pelajaran (dikurangi jam yang sudah dikunci di Tahap 0)
   const allPackages = [];
   sumberTugas.forEach((g, idx) => {
     const nomorUrutLapangan = idx + 1;
@@ -1604,8 +1946,15 @@ function autoGenerateJadwalHarian() {
     mapelRows.forEach(mObj => {
       const kodeMapel = deteksiKodeMapelDariConfig(mObj.mapel);
       ROMBEL_KEYS.forEach(r => {
-        const alokasi = Number(mObj.jp_rombel?.[r.key] || 0);
-        const daftarBlok = pecahAlokasiTanpaSatuJP(alokasi);
+        const alokasiTotal = Number(mObj.jp_rombel?.[r.key] || 0);
+        const kunciKey = `${nomorUrutLapangan}|${kodeMapel}|${r.key}`;
+        const sudahDikunci = jatahTerkunciPerKunci.get(kunciKey) || 0;
+        if (sudahDikunci > 0) {
+          jatahTerkunciPerKunci.set(kunciKey, Math.max(0, sudahDikunci - alokasiTotal));
+        }
+        const sisaAlokasi = Math.max(0, alokasiTotal - sudahDikunci);
+        const daftarBlok = pecahAlokasiTanpaSatuJP(sisaAlokasi);
+
         daftarBlok.forEach(blok => {
           allPackages.push({
             rombelKey: r.key,
@@ -1624,19 +1973,6 @@ function autoGenerateJadwalHarian() {
     ((guruTotalJP[b.kode_guru] || 0) - (guruTotalJP[a.kode_guru] || 0))
   );
 
-  const buatGridKosong = () => {
-    const grid = {};
-    hariList.forEach(hari => {
-      grid[hari] = JADWAL_TEMPLATE_WAKTU[hari].map(slot => {
-        if (slot.tipe === "NON_PBM") return { ...slot };
-        const rowSlots = {};
-        ROMBEL_KEYS.forEach(r => rowSlots[r.key] = []);
-        return { ...slot, slots: rowSlots };
-      });
-    });
-    return grid;
-  };
-
   const isGuruBentrok = (baris, kodeGuru, ignoreRombelKey = null) => {
     return ROMBEL_KEYS.some(otherR =>
       otherR.key !== ignoreRombelKey &&
@@ -1651,7 +1987,6 @@ function autoGenerateJadwalHarian() {
     return true;
   };
 
-  // Cari seluruh jendela slot kosong kontinu sepanjang `durasi` pada satu rombel
   const cariJendelaKosongUtuh = (grid, rombelKey, durasi, excludeHari = null, excludeIndices = []) => {
     const hasil = [];
     for (const h of hariList) {
@@ -1673,7 +2008,6 @@ function autoGenerateJadwalHarian() {
     return hasil;
   };
 
-  // Pecah penghuni di dalam sebuah jendela menjadi blok-blok utuh per pasangan (kode_mapel + kode_guru)
   const ekstrakBlokPenghuni = (hariRows, sliceIdx, rombelKey) => {
     const blokPenghuni = [];
     let current = null;
@@ -1698,7 +2032,6 @@ function autoGenerateJadwalHarian() {
     return blokPenghuni;
   };
 
-  const jadwalBaru = buatGridKosong();
   const paketTertunda = [];
 
   // LAPIS 1: Penempatan langsung blok 3 JP & 2 JP utuh
@@ -1713,7 +2046,6 @@ function autoGenerateJadwalHarian() {
         const sliceIdx = pbmIndices.slice(i, i + paket.durasi);
         if (paket.durasi > 1 && !isBlokKontinuTanpaJeda(hariRows, sliceIdx)) continue;
 
-        // Hindari menaruh mapel & guru yang sama di hari yang sama secara terpisah
         const sudahAdaDiHariIni = hariRows.some(row =>
           row.tipe === "PBM" &&
           (row.slots[paket.rombelKey] || []).some(
@@ -1743,7 +2075,7 @@ function autoGenerateJadwalHarian() {
     if (!ditempatkan) paketTertunda.push(paket);
   }
 
-  // LAPIS 2: Auto-Swap Blok-ke-Blok Utuh (penghuni lama juga dipindah secara UTUH ke jendela kosong)
+  // LAPIS 2: Auto-Swap Blok-ke-Blok Utuh (tidak menggeser sel yang dikunci admin)
   const masihTertinggal = [];
   for (const paket of paketTertunda) {
     let masukBlokUtuh = false;
@@ -1757,10 +2089,15 @@ function autoGenerateJadwalHarian() {
         const sliceIdx = pbmIndices.slice(i, i + paket.durasi);
         if (paket.durasi > 1 && !isBlokKontinuTanpaJeda(hariRows, sliceIdx)) continue;
 
+        // Jangan menimpa sel yang dikunci oleh admin
+        const menyentuhKunci = sliceIdx.some(rIdx =>
+          lockedCellSet.has(`${hari}|${hariRows[rIdx].jam_ke}|${paket.rombelKey}`)
+        );
+        if (menyentuhKunci) continue;
+
         const guruBebasDiSlice = sliceIdx.every(rIdx => !isGuruBentrok(hariRows[rIdx], paket.kode_guru, paket.rombelKey));
         if (!guruBebasDiSlice) continue;
 
-        // Pastikan seluruh blok penghuni di dalam sliceIdx tidak terpotong di batas luar sliceIdx
         const prevIdx = sliceIdx[0] - 1;
         const nextIdx = sliceIdx[sliceIdx.length - 1] + 1;
         const firstSlot = hariRows[sliceIdx[0]].slots[paket.rombelKey][0];
@@ -1800,7 +2137,6 @@ function autoGenerateJadwalHarian() {
         }
 
         if (semuaBlokLamaBisaPindahUtuh) {
-          // Pindahkan blok lama secara utuh ke jendela kosong baru
           rencanaPindahBlok.forEach(p => {
             p.blokLama.indices.forEach(oldIdx => {
               hariRows[oldIdx].slots[paket.rombelKey] = [];
@@ -1813,7 +2149,6 @@ function autoGenerateJadwalHarian() {
             });
           });
 
-          // Tempatkan paket baru secara utuh
           sliceIdx.forEach(rIdx => {
             hariRows[rIdx].slots[paket.rombelKey] = [{
               kode_mapel: paket.kode_mapel,
@@ -1837,25 +2172,30 @@ function autoGenerateJadwalHarian() {
   saveToLocalCache();
   renderJadwalHarianGrid();
 
-  if (masihTertinggal.length > 0) {
-    const detail = masihTertinggal
-      .slice(0, 6)
-      .map(p => `• ${p.rombelKey.replace("_", " ")}: Mapel ${p.kode_mapel} (${p.durasi} JP utuh) — Guru #${p.kode_guru} (${p.nama_guru})`)
-      .join("\n");
-    alert(
-      `Jadwal di-generate dengan blok 2 JP & 3 JP utuh, namun terdapat ${masihTertinggal.length} blok yang belum mendapat jendela kontinu bebas bentrok:\n\n${detail}\n\nBapak dapat mengatur ulang posisi blok secara manual dengan mengklik sel pada tabel jadwal.`
-    );
-  } else {
-    alert("Sempurna! Seluruh blok 2 JP & 3 JP masuk secara utuh tanpa ada 1 JP berdiri sendiri dan 0 bentrok!");
+  if (!silent) {
+    if (masihTertinggal.length > 0) {
+      const detail = masihTertinggal
+        .slice(0, 6)
+        .map(p => `• ${p.rombelKey.replace("_", " ")}: Mapel ${p.kode_mapel} (${p.durasi} JP utuh) — Guru #${p.kode_guru} (${p.nama_guru})`)
+        .join("\n");
+      alert(
+        `Jadwal di-generate dengan blok 2 JP & 3 JP utuh, namun terdapat ${masihTertinggal.length} blok yang belum mendapat jendela kontinu bebas bentrok:\n\n${detail}\n\nBapak dapat mengatur ulang posisi blok secara manual dengan mengklik sel pada tabel jadwal.`
+      );
+    } else {
+      alert("Sempurna! Seluruh alokasi mapel masuk 100% sesuai kunci jadwal guru dengan blok 2 JP & 3 JP utuh (0 bentrok)!");
+    }
   }
 }
 
 function renderJadwalHarianGrid() {
+  injectKunciJadwalGuruUI();
+  renderKunciJadwalPanel();
+
   const container = document.getElementById("jadwalHarianContainer");
   if (!container) return;
 
   if (!appState.jadwal_harian) {
-    autoGenerateJadwalHarian();
+    autoGenerateJadwalHarian(true);
     return;
   }
 
@@ -1884,12 +2224,14 @@ function renderJadwalHarianGrid() {
       const cells = ROMBEL_KEYS.map(r => {
         const items = row.slots[r.key] || [];
         const isBentrok = items.some(it => freqGuru[it.kode_guru] > 1);
+        const isLocked = items.some(it => it.locked);
         if (isBentrok) bentrokCount++;
-        const labelStr = items.map(it => `${it.kode_mapel} ${it.kode_guru}`).join(" / ");
+        const labelStr = items.map(it => `${it.kode_mapel} ${it.kode_guru}${it.locked ? "📌" : ""}`).join(" / ");
+        const cellBg = isBentrok ? "" : (isLocked ? "background:#e0f2fe; color:#0369a1;" : "");
         return `
           <td class="cell-center ${isBentrok ? "rombel-diff" : ""}"
-              style="cursor:pointer; font-weight:700;"
-              title="${isBentrok ? "BENTROK: Guru mengajar di 2 kelas bersamaan!" : "Klik untuk ubah kode (mis: A 8 atau R 25 / L 10)"}"
+              style="cursor:pointer; font-weight:700; ${cellBg}"
+              title="${isBentrok ? "BENTROK: Guru mengajar di 2 kelas bersamaan!" : (isLocked ? "Slot dikunci admin (Klik untuk ubah manual)" : "Klik untuk ubah kode (mis: A 8 atau R 25 / L 10)")}"
               onclick="editSlotJadwal('${hari}', ${rIdx}, '${r.key}')">
             ${labelStr || "-"}
           </td>
@@ -2077,7 +2419,7 @@ function renderPreview() {
   const filter = document.getElementById("filterPrintBagian")?.value || "ALL";
   let html = "";
   if (filter === "JADWAL") {
-    if (!appState.jadwal_harian) autoGenerateJadwalHarian();
+    if (!appState.jadwal_harian) autoGenerateJadwalHarian(true);
     html = buildJadwalHarianPrintHtml(appState.dokumen);
   } else if (filter === "SK_WAKASEK") {
     initWakasekDefault();
@@ -2427,11 +2769,10 @@ async function syncGuruWaliToSupabase(silent = false) {
     }
   }
 }
+
 /* =========================================================================
    FITUR AUDIT TOTAL JAM PER MAPEL PER KELAS, NAMA GURU & ATUR ALOKASI JP
    ========================================================================= */
-
-const ALOKASI_MAPEL_STORAGE_KEY = "esk_target_alokasi_mapel_v1";
 
 function getAlokasiMapelTargets() {
   if (appState.dokumen && appState.dokumen.alokasi_mapel_targets) {
@@ -2507,7 +2848,7 @@ function injectAuditAlokasiMapelUI() {
         <h3 style="margin:0; color:#0f4c81;">📊 Rekap Total Jam & Atur Alokasi per Mata Pelajaran per Kelas</h3>
         <small class="text-muted">
           Memantau total jam & guru pengampu tiap mapel per rombel berdasarkan mode aktif (<strong>SK</strong> / <strong>Lapangan</strong>).
-          Isi angka <strong>Target JP</strong> di kotak kecil setiap kolom kelas untuk memvalidasi batas maksimal jam.
+          Isi angka <strong>Target JP</strong> di kotak kecil setiap kolom kelas atau gunakan tombol <strong>Set X / XI / XII</strong>.
         </small>
       </div>
       <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
@@ -2557,7 +2898,6 @@ function renderAuditAlokasiMapel() {
 
   const visibleRombels = ROMBEL_KEYS.filter(r => tingkatFilter === "ALL" || r.key.startsWith(tingkatFilter));
 
-  // Render Header Dinamis sesuai Filter Tingkat
   let groupHeaders = "";
   if (tingkatFilter === "ALL") {
     groupHeaders = `
@@ -2583,7 +2923,6 @@ function renderAuditAlokasiMapel() {
     </tr>
   `;
 
-  // Kumpulkan daftar mapel unik dari MASTER_KODE_MAPEL (config.js) + mapel di matriks aktif
   const activeList = getActiveTugasList().filter(g => g.status_aktif !== "Pensiun");
   const targets = getAlokasiMapelTargets();
   const mapelCatalog = new Map();
@@ -2596,7 +2935,6 @@ function renderAuditAlokasiMapel() {
     });
   });
 
-  // Agregasi jam dan nama guru per mapel per rombel
   activeList.forEach(g => {
     const mapelRows = ensureGuruMapelRows(g);
     const namaSingkat = g.nama_guru.split(",")[0].trim();
