@@ -4,7 +4,7 @@
 //  nomor urut Pembagian Tugas Lapangan)
 // =========================================================================
 
-const LOCAL_CACHE_KEY = "esk_smkn1_wakatobi_cache_v4";
+const LOCAL_CACHE_KEY = "esk_smkn1_wakatobi_cache_v5";
 
 let appState = {
   activeMode: "SK",
