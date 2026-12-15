@@ -1025,7 +1025,6 @@ function updateCellJP(guruIdx, mapelIdx, rombelKey, rawVal) {
   updateKPI();
   renderAuditAlokasiMapel();
 }
-}
 
 function updateKPI() {
   const activeList = getActiveTugasList().filter(g => g.status_aktif !== "Pensiun");
