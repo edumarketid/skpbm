@@ -1564,15 +1564,23 @@ function removeAnggotaPiket(pIdx, aIdx) {
 
 function autoGenerateJadwalHarian() {
   const sumberTugas = getTugasLapanganList();
+  const hariList = Object.keys(JADWAL_TEMPLATE_WAKTU);
 
-  const rombelQueues = {};
-  ROMBEL_KEYS.forEach(r => rombelQueues[r.key] = []);
+  // Hitung frekuensi beban setiap guru agar guru paling sibuk dijadwalkan lebih awal
+  const guruTotalJP = {};
+  sumberTugas.forEach((g, idx) => {
+    const kode = idx + 1;
+    g.urutan = kode;
+    g.kode_guru = kode;
+    if (g.status_aktif === "Pensiun") return;
+    ensureGuruMapelRows(g);
+    guruTotalJP[kode] = ROMBEL_KEYS.reduce((sum, r) => sum + Number(g.jp_rombel?.[r.key] || 0), 0);
+  });
 
+  // Buat daftar seluruh paket pelajaran dari semua kelas
+  const allPackages = [];
   sumberTugas.forEach((g, idx) => {
     const nomorUrutLapangan = idx + 1;
-    g.urutan = nomorUrutLapangan;
-    g.kode_guru = nomorUrutLapangan;
-
     if (g.status_aktif === "Pensiun") return;
     const mapelRows = ensureGuruMapelRows(g);
 
@@ -1581,8 +1589,9 @@ function autoGenerateJadwalHarian() {
       ROMBEL_KEYS.forEach(r => {
         let sisaJP = Number(mObj.jp_rombel?.[r.key] || 0);
         while (sisaJP > 0) {
-          const blok = sisaJP >= 4 ? 2 : sisaJP;
-          rombelQueues[r.key].push({
+          const blok = sisaJP >= 2 ? 2 : 1;
+          allPackages.push({
+            rombelKey: r.key,
             kode_mapel: kodeMapel,
             kode_guru: nomorUrutLapangan,
             nama_guru: g.nama_guru,
@@ -1594,54 +1603,171 @@ function autoGenerateJadwalHarian() {
     });
   });
 
-  const jadwalBaru = {};
-  const hariList = Object.keys(JADWAL_TEMPLATE_WAKTU);
+  // Urutkan paket: durasi 2 JP dulu, lalu guru dengan total jam terbanyak
+  allPackages.sort((a, b) =>
+    (b.durasi - a.durasi) ||
+    ((guruTotalJP[b.kode_guru] || 0) - (guruTotalJP[a.kode_guru] || 0))
+  );
 
+  const buatGridKosong = () => {
+    const grid = {};
+    hariList.forEach(hari => {
+      grid[hari] = JADWAL_TEMPLATE_WAKTU[hari].map(slot => {
+        if (slot.tipe === "NON_PBM") return { ...slot };
+        const rowSlots = {};
+        ROMBEL_KEYS.forEach(r => rowSlots[r.key] = []);
+        return { ...slot, slots: rowSlots };
+      });
+    });
+    return grid;
+  };
+
+  // Cek apakah guru sudah mengajar di rombel lain pada baris waktu tersebut
+  const isGuruBentrok = (baris, kodeGuru, ignoreRombelKey = null) => {
+    return ROMBEL_KEYS.some(otherR =>
+      otherR.key !== ignoreRombelKey &&
+      (baris.slots[otherR.key] || []).some(item => item.kode_guru === kodeGuru)
+    );
+  };
+
+  // Cek apakah indeks baris PBM berurutan tidak melompati jeda NON_PBM (Istirahat/Dzuhur)
+  const isBlokKontinuTanpaJeda = (hariRows, pbmIndices) => {
+    for (let k = 1; k < pbmIndices.length; k++) {
+      if (pbmIndices[k] !== pbmIndices[k - 1] + 1) return false;
+    }
+    return true;
+  };
+
+  const jadwalBaru = buatGridKosong();
+  const sisaGagalBlok2 = [];
+
+  // LAPIS 1: Tempatkan paket 2 JP berurutan (dan 1 JP) pada slot kosong tanpa bentrok
+  for (const paket of allPackages) {
+    let ditempatkan = false;
+
+    for (const hari of hariList) {
+      const hariRows = jadwalBaru[hari];
+      const pbmIndices = [];
+      hariRows.forEach((row, idx) => { if (row.tipe === "PBM") pbmIndices.push(idx); });
+
+      for (let i = 0; i <= pbmIndices.length - paket.durasi; i++) {
+        const sliceIdx = pbmIndices.slice(i, i + paket.durasi);
+        if (paket.durasi > 1 && !isBlokKontinuTanpaJeda(hariRows, sliceIdx)) continue;
+
+        const bisaMasuk = sliceIdx.every(rIdx => {
+          const baris = hariRows[rIdx];
+          return baris.slots[paket.rombelKey].length === 0 && !isGuruBentrok(baris, paket.kode_guru);
+        });
+
+        if (bisaMasuk) {
+          sliceIdx.forEach(rIdx => {
+            hariRows[rIdx].slots[paket.rombelKey].push({
+              kode_mapel: paket.kode_mapel,
+              kode_guru: paket.kode_guru
+            });
+          });
+          ditempatkan = true;
+          break;
+        }
+      }
+      if (ditempatkan) break;
+    }
+
+    if (!ditempatkan) {
+      // Pecah menjadi satuan 1 JP untuk diproses di Lapis 2 & 3
+      for (let u = 0; u < paket.durasi; u++) {
+        sisaGagalBlok2.push({
+          rombelKey: paket.rombelKey,
+          kode_mapel: paket.kode_mapel,
+          kode_guru: paket.kode_guru,
+          nama_guru: paket.nama_guru,
+          durasi: 1
+        });
+      }
+    }
+  }
+
+  // Kumpulkan semua posisi PBM (hari, rowIdx)
+  const allPbmPositions = [];
   hariList.forEach(hari => {
-    jadwalBaru[hari] = JADWAL_TEMPLATE_WAKTU[hari].map(slot => {
-      if (slot.tipe === "NON_PBM") return { ...slot };
-      const rowSlots = {};
-      ROMBEL_KEYS.forEach(r => rowSlots[r.key] = []);
-      return { ...slot, slots: rowSlots };
+    jadwalBaru[hari].forEach((row, rIdx) => {
+      if (row.tipe === "PBM") allPbmPositions.push({ hari, rIdx });
     });
   });
 
-  ROMBEL_KEYS.forEach(r => {
-    const queue = rombelQueues[r.key];
-    for (const paket of queue) {
-      let ditempatkan = false;
-      for (const hari of hariList) {
-        const pbmRows = jadwalBaru[hari].filter(row => row.tipe === "PBM");
-        for (let i = 0; i <= pbmRows.length - paket.durasi; i++) {
-          let cocok = true;
-          for (let d = 0; d < paket.durasi; d++) {
-            const baris = pbmRows[i + d];
-            if (baris.slots[r.key].length > 0) { cocok = false; break; }
-            const bentrok = ROMBEL_KEYS.some(otherR =>
-              baris.slots[otherR.key].some(item => item.kode_guru === paket.kode_guru)
-            );
-            if (bentrok) { cocok = false; break; }
-          }
-          if (cocok) {
-            for (let d = 0; d < paket.durasi; d++) {
-              pbmRows[i + d].slots[r.key].push({
-                kode_mapel: paket.kode_mapel,
-                kode_guru: paket.kode_guru
-              });
-            }
-            ditempatkan = true;
+  // LAPIS 2 & 3: Tempatkan sisa satuan 1 JP ke slot kosong; jika bentrok, lakukan SWAP otomatis
+  const masihTertinggal = [];
+  for (const unit of sisaGagalBlok2) {
+    let masuk = false;
+
+    // Coba slot kosong langsung terlebih dahulu
+    for (const pos of allPbmPositions) {
+      const baris = jadwalBaru[pos.hari][pos.rIdx];
+      if (baris.slots[unit.rombelKey].length === 0 && !isGuruBentrok(baris, unit.kode_guru)) {
+        baris.slots[unit.rombelKey].push({
+          kode_mapel: unit.kode_mapel,
+          kode_guru: unit.kode_guru
+        });
+        masuk = true;
+        break;
+      }
+    }
+
+    // Jika masih gagal karena seluruh slot kosong di rombel tersebut bentrok guru, tukar (SWAP) dengan slot lain di rombel yang sama
+    if (!masuk) {
+      const slotKosongRombel = allPbmPositions.filter(
+        pos => jadwalBaru[pos.hari][pos.rIdx].slots[unit.rombelKey].length === 0
+      );
+      const slotTerisiRombel = allPbmPositions.filter(
+        pos => jadwalBaru[pos.hari][pos.rIdx].slots[unit.rombelKey].length === 1
+      );
+
+      for (const posKosong of slotKosongRombel) {
+        const barisKosong = jadwalBaru[posKosong.hari][posKosong.rIdx];
+        for (const posTerisi of slotTerisiRombel) {
+          const barisTerisi = jadwalBaru[posTerisi.hari][posTerisi.rIdx];
+          const penghuni = barisTerisi.slots[unit.rombelKey][0];
+
+          // Syarat swap valid:
+          // 1. Unit baru tidak bentrok di barisTerisi
+          // 2. Penghuni lama tidak bentrok bila dipindah ke barisKosong
+          if (
+            !isGuruBentrok(barisTerisi, unit.kode_guru, unit.rombelKey) &&
+            !isGuruBentrok(barisKosong, penghuni.kode_guru, unit.rombelKey)
+          ) {
+            barisKosong.slots[unit.rombelKey] = [{ ...penghuni }];
+            barisTerisi.slots[unit.rombelKey] = [{
+              kode_mapel: unit.kode_mapel,
+              kode_guru: unit.kode_guru
+            }];
+            masuk = true;
             break;
           }
         }
-        if (ditempatkan) break;
+        if (masuk) break;
       }
     }
-  });
+
+    if (!masuk) {
+      masihTertinggal.push(unit);
+    }
+  }
 
   appState.jadwal_harian = jadwalBaru;
   saveToLocalCache();
   renderJadwalHarianGrid();
-  alert("Jadwal Pelajaran Harian (Senin–Sabtu) berhasil di-generate sesuai urutan guru pada Pembagian Tugas Lapangan!");
+
+  if (masihTertinggal.length > 0) {
+    const detail = masihTertinggal
+      .slice(0, 5)
+      .map(u => `• ${u.rombelKey.replace("_", " ")}: Mapel ${u.kode_mapel} (Guru #${u.kode_guru} - ${u.nama_guru})`)
+      .join("\n");
+    alert(
+      `Jadwal di-generate dengan ${masihTertinggal.length} JP yang belum dapat masuk karena guru mengajar bersamaan di kelas lain:\n\n${detail}\n\nSilakan cek Tab 2 (Mode Lapangan) apakah ada 1 guru yang total jamnya melebihi kapasitas slot atau bertabrakan kelas.`
+    );
+  } else {
+    alert("Sempurna! Seluruh 100% alokasi mapel berhasil ditempatkan ke Jadwal Harian (0 bentrok & tidak ada mapel yang tertinggal)!");
+  }
 }
 
 function renderJadwalHarianGrid() {
