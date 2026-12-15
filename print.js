@@ -1,3 +1,7 @@
+// =========================================================================
+// PRINT.JS UTUH — FORMAT CETAK F4 SK, LAMPIRAN I–IV & SK WAKASEK KOLEKTIF
+// =========================================================================
+
 function formatTanggalIndo(isoDate) {
   if (!isoDate) return "-";
   const bulan = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -6,26 +10,51 @@ function formatTanggalIndo(isoDate) {
   return `${d.getDate()} ${bulan[d.getMonth()]} ${d.getFullYear()}`;
 }
 
+function getBucketLogoUrl(filename) {
+  const baseUrl = (typeof SUPABASE_URL !== "undefined" && SUPABASE_URL)
+    ? SUPABASE_URL.replace(/\/+$/, "")
+    : "https://nbwpnhshhpfqtmbwewgk.supabase.co";
+  const bucketName = (typeof SEKOLAH_CONFIG !== "undefined" && SEKOLAH_CONFIG.storage_bucket)
+    ? SEKOLAH_CONFIG.storage_bucket
+    : "media-sekolah";
+  return `${baseUrl}/storage/v1/object/public/${bucketName}/${filename}`;
+}
+
 function renderKopSurat() {
+  const urlLogoKiri = (typeof SEKOLAH_CONFIG !== "undefined" && SEKOLAH_CONFIG.logo_daerah_url)
+    ? SEKOLAH_CONFIG.logo_daerah_url
+    : getBucketLogoUrl("logo_daerah.png");
+
+  const urlLogoKanan = (typeof SEKOLAH_CONFIG !== "undefined" && SEKOLAH_CONFIG.logo_sekolah_url)
+    ? SEKOLAH_CONFIG.logo_sekolah_url
+    : getBucketLogoUrl("logo_sekolah.png");
+
   return `
-    <div class="kop-surat">
-      <div class="kop-text">
+    <div class="kop-surat" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+      <div style="width:74px; text-align:left; flex-shrink:0;">
+        <img src="${urlLogoKiri}" alt="Logo Daerah" style="width:64px; height:auto; object-fit:contain;" onerror="this.style.visibility='hidden'" />
+      </div>
+      <div class="kop-text" style="flex:1; text-align:center;">
         <h4>${SEKOLAH_CONFIG.pemprov}</h4>
         <h4>${SEKOLAH_CONFIG.dinas}</h4>
         <h3>${SEKOLAH_CONFIG.nama_sekolah}</h3>
         <p>${SEKOLAH_CONFIG.alamat}</p>
         <p>${SEKOLAH_CONFIG.kontak}</p>
       </div>
+      <div style="width:74px; text-align:right; flex-shrink:0;">
+        <img src="${urlLogoKanan}" alt="Logo Sekolah" style="width:66px; height:auto; object-fit:contain;" onerror="this.style.visibility='hidden'" />
+      </div>
     </div>
   `;
 }
 
-function renderBlokTTD(dok) {
+function renderBlokTTD(dok, customTglStr = null) {
+  const tglTampil = customTglStr || formatTanggalIndo(dok.tanggal_sk);
   return `
     <div class="ttd-box">
       <div>Ditetapkan di : ${SEKOLAH_CONFIG.tempat_ttd}</div>
       <div style="border-bottom:1px solid #000; padding-bottom:2px; margin-bottom:4px;">
-        Pada Tanggal : ${formatTanggalIndo(dok.tanggal_sk)}
+        Pada Tanggal : ${tglTampil}
       </div>
       <div>${dok.kepsek_jabatan},</div>
       <div style="height:58px;"></div>
@@ -147,13 +176,20 @@ function buildFullSKHtml(state, filterBagian = "ALL") {
     `;
   }
 
-  // 3. LAMPIRAN II (LANDSCAPE F4)
+  // 3. LAMPIRAN II (LANDSCAPE F4 — MULTI-BARIS OTOMATIS JIKA >1 MAPEL)
   if (filterBagian === "ALL" || filterBagian === "LAMP2") {
     const rombelSums = {};
     ROMBEL_KEYS.forEach(r => rombelSums[r.key] = 0);
     let totalIntra = 0, totalTgs = 0, totalBbn = 0;
 
-    const rowsHtml = state.tugas.map((g, idx) => {
+    const activeTugas = (state.tugas || []).filter(g => g.status_aktif !== "Pensiun");
+
+    const rowsHtml = activeTugas.map((g, idx) => {
+      const mapelRows = (typeof ensureGuruMapelRows === "function")
+        ? ensureGuruMapelRows(g)
+        : [{ mapel: (g.mapel_diampu || []).join(", ") || "-", jp_rombel: g.jp_rombel || {} }];
+
+      const rowSpan = mapelRows.length;
       const sumIntra = ROMBEL_KEYS.reduce((acc, r) => {
         const val = Number(g.jp_rombel?.[r.key] || 0);
         rombelSums[r.key] += val;
@@ -165,26 +201,37 @@ function buildFullSKHtml(state, filterBagian = "ALL") {
       totalTgs += sumTgs;
       totalBbn += bbn;
 
-      const tgsStr = (g.tugas_tambahan || []).map((t, i) => `${i + 1}. ${t.nama}`).join("<br/>");
-      const mapelStr = (g.mapel_diampu || []).map((m, i) => `${i + 1}. ${m}`).join("<br/>");
-      const cellsRombel = ROMBEL_KEYS.map(r => {
-        const v = Number(g.jp_rombel?.[r.key] || 0);
-        return `<td style="text-align:center;">${v > 0 ? v : ""}</td>`;
-      }).join("");
+      const tgsStr = (g.tugas_tambahan || []).map((t, i) => `${i + 1}. ${t.nama}`).join("<br/>") || "-";
 
-      return `
-        <tr>
-          <td style="text-align:center;">${idx + 1}</td>
-          <td><strong>${g.nama_guru}</strong>${g.nip ? `<br/><span style="font-size:7.5pt;">${g.nip}</span>` : ""}</td>
-          <td>${tgsStr}</td>
-          <td>${mapelStr}</td>
-          ${cellsRombel}
-          <td style="text-align:center; font-weight:bold;">${sumIntra || ""}</td>
-          <td style="text-align:center; font-weight:bold;">${sumTgs || ""}</td>
-          <td style="text-align:center; font-weight:bold;">${bbn}</td>
-          <td>${g.keterangan || ""}</td>
-        </tr>
-      `;
+      return mapelRows.map((mObj, mIdx) => {
+        const subIntra = ROMBEL_KEYS.reduce((acc, r) => acc + Number(mObj.jp_rombel?.[r.key] || 0), 0);
+        const cellsRombel = ROMBEL_KEYS.map(r => {
+          const v = Number(mObj.jp_rombel?.[r.key] || 0);
+          return `<td style="text-align:center;">${v > 0 ? v : ""}</td>`;
+        }).join("");
+
+        const leftCols = mIdx === 0 ? `
+          <td rowspan="${rowSpan}" style="text-align:center;">${idx + 1}</td>
+          <td rowspan="${rowSpan}"><strong>${g.nama_guru}</strong>${g.nip ? `<br/><span style="font-size:7.5pt;">${g.nip}</span>` : ""}</td>
+          <td rowspan="${rowSpan}">${tgsStr}</td>
+        ` : "";
+
+        const rightCols = mIdx === 0 ? `
+          <td rowspan="${rowSpan}" style="text-align:center; font-weight:bold;">${sumTgs || ""}</td>
+          <td rowspan="${rowSpan}" style="text-align:center; font-weight:bold;">${bbn}</td>
+          <td rowspan="${rowSpan}">${g.keterangan || ""}</td>
+        ` : "";
+
+        return `
+          <tr>
+            ${leftCols}
+            <td>${rowSpan > 1 ? `${mIdx + 1}. ` : ""}${mObj.mapel || "-"}</td>
+            ${cellsRombel}
+            <td style="text-align:center; font-weight:bold;">${subIntra || ""}</td>
+            ${rightCols}
+          </tr>
+        `;
+      }).join("");
     }).join("");
 
     const footRombel = ROMBEL_KEYS.map(r => `<td style="text-align:center; font-weight:bold;">${rombelSums[r.key]}</td>`).join("");
@@ -312,9 +359,15 @@ function buildFullSKHtml(state, filterBagian = "ALL") {
 
   return html;
 }
+
 function buildSKWakasekPrintHtml(state) {
   const dok = state.dokumen;
-  const wk = state.sk_wakasek || DEFAULT_WAKASEK_DATA;
+  const wk = state.sk_wakasek || (typeof DEFAULT_WAKASEK_DATA !== "undefined" ? DEFAULT_WAKASEK_DATA : {
+    nomor_sk: "421.5/002/SMKN.1-WKTB/I/2027",
+    tanggal_sk: "2027-01-04",
+    masa_tugas: "Semester Genap Tahun Pelajaran 2026/2027",
+    pejabat: []
+  });
   const tglSK = formatTanggalIndo(wk.tanggal_sk || dok.tanggal_sk);
   const tglRapat = formatTanggalIndo(dok.tanggal_rapat);
 
@@ -327,7 +380,7 @@ function buildSKWakasekPrintHtml(state) {
         TENTANG<br/>
         PENETAPAN TUGAS TAMBAHAN GURU SEBAGAI WAKIL KEPALA SEKOLAH<br/>
         ${SEKOLAH_CONFIG.nama_sekolah}<br/>
-        ${wk.masa_tugas.toUpperCase()}
+        ${(wk.masa_tugas || "").toUpperCase()}
       </div>
 
       <table class="sk-meta-table" style="width:100%; border-collapse:collapse; margin-bottom:8px;">
@@ -387,13 +440,13 @@ function buildSKWakasekPrintHtml(state) {
     </div>
   `;
 
-  const rowsPejabat = wk.pejabat.map((p, i) => `
+  const rowsPejabat = (wk.pejabat || []).map((p, i) => `
     <tr>
       <td style="text-align:center;">${i + 1}</td>
       <td><strong>${p.nama || "........................................"}</strong><br/>NIP. ${p.nip || "-"}</td>
       <td>${p.pangkat_gol || "-"}</td>
       <td><strong>${p.bidang}</strong></td>
-      <td style="text-align:center;">${p.ekuivalensi_jp} JP</td>
+      <td style="text-align:center;">${p.ekuivalensi_jp || 12} JP</td>
     </tr>
   `).join("");
 
@@ -403,7 +456,7 @@ function buildSKWakasekPrintHtml(state) {
         <strong>LAMPIRAN I</strong> : KEPUTUSAN KEPALA ${SEKOLAH_CONFIG.nama_sekolah}<br/>
         <strong>NOMOR</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;: ${wk.nomor_sk}<br/>
         <strong>TANGGAL</strong> &nbsp;&nbsp;&nbsp;&nbsp;: ${tglSK}<br/>
-        <strong>TENTANG</strong> &nbsp;&nbsp;&nbsp;&nbsp;: PENETAPAN TUGAS TAMBAHAN GURU SEBAGAI WAKIL KEPALA SEKOLAH (${wk.masa_tugas.toUpperCase()})
+        <strong>TENTANG</strong> &nbsp;&nbsp;&nbsp;&nbsp;: PENETAPAN TUGAS TAMBAHAN GURU SEBAGAI WAKIL KEPALA SEKOLAH (${(wk.masa_tugas || "").toUpperCase()})
       </div>
 
       <table class="sk-grid" style="font-size:9.5pt;">
@@ -423,9 +476,9 @@ function buildSKWakasekPrintHtml(state) {
     </div>
   `;
 
-  const blokUraian = wk.pejabat.map((p, i) => `
+  const blokUraian = (wk.pejabat || []).map((p, i) => `
     <div style="margin-bottom:10px;">
-      <strong>${String.fromCharCode(65 + i)}. ${p.bidang.toUpperCase()} (${p.nama || "-"})</strong>
+      <strong>${String.fromCharCode(65 + i)}. ${(p.bidang || "").toUpperCase()} (${p.nama || "-"})</strong>
       <ol style="margin:4px 0 0 20px; padding:0; text-align:justify;">
         ${(p.uraian_tugas || []).map(u => `<li style="margin-bottom:2px;">${u}</li>`).join("")}
       </ol>
