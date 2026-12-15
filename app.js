@@ -11,11 +11,14 @@ let appState = {
   tugas_lapangan: [],
   guru_wali: [],
   piket: [],
+  sk_wakasek: null,
   jadwal_harian: null
 };
 
 let allPeriods = [];
 let modalTempTugas = [];
+let cacheMasterSiswaSupabase = null;
+let filteredSiswaTersedia = [];
 
 function getDbClient() {
   if (typeof supabaseClient !== "undefined" && supabaseClient) return supabaseClient;
@@ -49,6 +52,49 @@ function withTimeout(promise, ms = 6000) {
   ]);
 }
 
+function normalisasiNamaPembanding(nama) {
+  return (nama || "")
+    .split(",")[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+/* =========================================================================
+   NORMALISASI MULTI-MAPEL PER GURU (1 BARIS PER MAPEL, ROWSPAN IDENTITAS)
+   ========================================================================= */
+
+function ensureGuruMapelRows(g) {
+  if (!g) return [];
+  // Pulihkan dari _multi_mapel bila dimuat dari JSONB Supabase
+  if ((!Array.isArray(g.jp_mapel) || g.jp_mapel.length === 0) && g.jp_rombel && Array.isArray(g.jp_rombel._multi_mapel) && g.jp_rombel._multi_mapel.length > 0) {
+    g.jp_mapel = g.jp_rombel._multi_mapel;
+  }
+
+  if (Array.isArray(g.jp_mapel) && g.jp_mapel.length > 0) {
+    g.mapel_diampu = g.jp_mapel.map(m => m.mapel).filter(Boolean);
+    const mergedRombel = {};
+    ROMBEL_KEYS.forEach(r => mergedRombel[r.key] = 0);
+    g.jp_mapel.forEach(m => {
+      ROMBEL_KEYS.forEach(r => {
+        mergedRombel[r.key] += Number(m.jp_rombel?.[r.key] || 0);
+      });
+    });
+    g.jp_rombel = mergedRombel;
+    return g.jp_mapel;
+  }
+
+  // Migrasi otomatis dari format 1 baris lama
+  const mapels = (g.mapel_diampu && g.mapel_diampu.length > 0) ? g.mapel_diampu : ["-"];
+  const cleanRombel = {};
+  ROMBEL_KEYS.forEach(r => cleanRombel[r.key] = Number(g.jp_rombel?.[r.key] || 0));
+
+  g.jp_mapel = mapels.map((mName, idx) => ({
+    mapel: mName,
+    jp_rombel: idx === 0 ? JSON.parse(JSON.stringify(cleanRombel)) : {}
+  }));
+  return g.jp_mapel;
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   initTabs();
   initSelectTugasDropdown();
@@ -65,6 +111,7 @@ function initTabs() {
       const target = btn.dataset.tab;
       const pane = document.getElementById(target);
       if (pane) pane.classList.add("active");
+      if (target === "tab-wakasek") renderWakasekCards();
       if (target === "tab-jadwal") renderJadwalHarianGrid();
       if (target === "tab-preview") renderPreview();
     });
@@ -132,6 +179,7 @@ function bindEvents() {
       tugas_tambahan: [{ nama: "Guru Wali", jp: 2 }],
       mapel_diampu: [],
       jp_rombel: {},
+      jp_mapel: [{ mapel: "-", jp_rombel: {} }],
       keterangan: ""
     });
     renderAll();
@@ -139,11 +187,15 @@ function bindEvents() {
   });
 
   document.getElementById("btnAutoDistribusiWali")?.addEventListener("click", autoDistributeGuruWaliFromSupabase);
-  document.getElementById("btnTambahGuruWali")?.addEventListener("click", () => {
-    const nama = prompt("Masukkan Nama Guru Wali:");
-    if (!nama) return;
-    appState.guru_wali.push({ urutan: appState.guru_wali.length + 1, nama_guru: nama, siswa_binaan: [] });
-    renderGuruWali();
+  document.getElementById("btnTambahGuruWali")?.addEventListener("click", openModalTambahGuruWali);
+  document.getElementById("btnSyncRekapWali")?.addEventListener("click", () => syncGuruWaliToSupabase(false));
+
+  document.getElementById("btnSyncWakasekDariTugas")?.addEventListener("click", () => syncWakasekFromMatriksTugas(false));
+  document.getElementById("btnPrintSKWakasek")?.addEventListener("click", () => {
+    const filterEl = document.getElementById("filterPrintBagian");
+    if (filterEl) filterEl.value = "SK_WAKASEK";
+    renderPreview();
+    window.print();
   });
 
   ["inpTahunAjaran", "inpSemester", "inpNomorSK", "inpTanggalSK", "inpTanggalRapat", "inpKaldik", "inpKepsekJabatan", "inpKepsekNama", "inpKepsekNip"]
@@ -163,6 +215,7 @@ function bindEvents() {
         tugas_lapangan: JSON.parse(JSON.stringify(SEED_GANJIL_2026.tugas)),
         guru_wali: JSON.parse(JSON.stringify(SEED_GANJIL_2026.guru_wali)),
         piket: JSON.parse(JSON.stringify(SEED_GANJIL_2026.piket)),
+        sk_wakasek: appState.sk_wakasek,
         jadwal_harian: null
       };
       renderAll();
@@ -260,6 +313,7 @@ function transformGanjilToGenap(ganjilData) {
       g.tugas_tambahan = [{ nama: "Plt. Kepala Sekolah", jp: 0 }, { nama: "Guru Wali", jp: 2 }];
       g.keterangan = "Plt. Kepala Sekolah (Tetap mengajar 24 JP PAI)";
     }
+    ensureGuruMapelRows(g);
   });
 
   clone.piket.forEach(p => {
@@ -273,6 +327,7 @@ function transformGanjilToGenap(ganjilData) {
     tugas_lapangan: JSON.parse(JSON.stringify(tugasList)),
     guru_wali: clone.guru_wali,
     piket: clone.piket,
+    sk_wakasek: appState.sk_wakasek || null,
     jadwal_harian: null
   };
 }
@@ -310,6 +365,8 @@ async function loadPeriodFromSupabase(skId) {
     if (resDok.error) throw resDok.error;
 
     const allTugas = resTugas.data || [];
+    allTugas.forEach(g => ensureGuruMapelRows(g));
+
     const tugasSK = allTugas.filter(t => (t.mode_data || "SK") === "SK");
     const tugasLap = allTugas.filter(t => t.mode_data === "LAPANGAN");
 
@@ -333,6 +390,7 @@ async function loadPeriodFromSupabase(skId) {
       tugas_lapangan: tugasLap.length > 0 ? tugasLap : JSON.parse(JSON.stringify(tugasSK)),
       guru_wali: resWali.data || [],
       piket: resPiket.data || [],
+      sk_wakasek: appState.sk_wakasek || null,
       jadwal_harian: jadwalObj
     };
     renderAll();
@@ -390,19 +448,22 @@ async function saveToSupabase() {
       db.from("sk_jadwal_harian").delete().eq("sk_id", skId)
     ]);
 
-    const mapTugasRow = (g, idx, mode) => ({
-      sk_id: skId,
-      mode_data: mode,
-      urutan: idx + 1,
-      kode_guru: g.kode_guru || (idx + 1),
-      status_aktif: g.status_aktif || "Aktif",
-      nama_guru: g.nama_guru,
-      nip: g.nip || "",
-      tugas_tambahan: g.tugas_tambahan || [],
-      mapel_diampu: g.mapel_diampu || [],
-      jp_rombel: g.jp_rombel || {},
-      keterangan: g.keterangan || ""
-    });
+    const mapTugasRow = (g, idx, mode) => {
+      ensureGuruMapelRows(g);
+      return {
+        sk_id: skId,
+        mode_data: mode,
+        urutan: idx + 1,
+        kode_guru: g.kode_guru || (idx + 1),
+        status_aktif: g.status_aktif || "Aktif",
+        nama_guru: g.nama_guru,
+        nip: g.nip || "",
+        tugas_tambahan: g.tugas_tambahan || [],
+        mapel_diampu: g.mapel_diampu || [],
+        jp_rombel: { ...(g.jp_rombel || {}), _multi_mapel: g.jp_mapel || [] },
+        keterangan: g.keterangan || ""
+      };
+    };
 
     const tugasRows = [
       ...appState.tugas.map((g, idx) => mapTugasRow(g, idx, "SK")),
@@ -453,8 +514,11 @@ async function saveToSupabase() {
     const firstErr = results.find(r => r.error);
     if (firstErr) throw firstErr.error;
 
+    // Sinkronkan juga tabel rekap relasional Guru Wali
+    await syncGuruWaliToSupabase(true);
+
     saveToLocalCache();
-    alert("Berhasil menyimpan SK Pembagian Tugas & Jadwal Harian ke Supabase!");
+    alert("Berhasil menyimpan SK Pembagian Tugas, Guru Wali & Jadwal Harian ke Supabase!");
     await loadInitialData();
   } catch (err) {
     alert("Gagal menyimpan ke Supabase: " + err.message);
@@ -481,6 +545,7 @@ async function syncFromMasterSupabase() {
       if (!nama || nama.toLowerCase().includes("nuddin majido")) return;
       const exists = list.some(t => t.nama_guru.toLowerCase().includes(nama.split(",")[0].toLowerCase()));
       if (!exists) {
+        const mapelInit = mg.mapel ? [mg.mapel] : [];
         list.push({
           urutan: list.length + 1,
           kode_guru: list.length + 1,
@@ -488,8 +553,9 @@ async function syncFromMasterSupabase() {
           nama_guru: nama,
           nip: mg.nip || "",
           tugas_tambahan: [{ nama: "Guru Wali", jp: 2 }],
-          mapel_diampu: mg.mapel ? [mg.mapel] : [],
+          mapel_diampu: mapelInit,
           jp_rombel: {},
+          jp_mapel: [{ mapel: mg.mapel || "-", jp_rombel: {} }],
           keterangan: "Sinkron Master Guru"
         });
         added++;
@@ -503,12 +569,9 @@ async function syncFromMasterSupabase() {
 }
 
 async function autoDistributeGuruWaliFromSupabase() {
-  const db = getDbClient();
-  if (!db) return alert("Supabase belum terhubung.");
   try {
-    const { data: siswaList, error } = await db.from("siswa").select("*").order("kelas");
-    if (error) throw error;
-    if (!siswaList || siswaList.length === 0) return alert("Data siswa tidak ditemukan.");
+    const siswaList = await ambilSemuaSiswaDariSupabase();
+    if (!siswaList || siswaList.length === 0) return alert("Data siswa tidak ditemukan di Supabase.");
 
     const guruEligible = appState.tugas.filter(g => g.status_aktif !== "Pensiun");
     const buckets = guruEligible.map((g, idx) => ({ urutan: idx + 1, nama_guru: g.nama_guru, siswa_binaan: [] }));
@@ -516,9 +579,9 @@ async function autoDistributeGuruWaliFromSupabase() {
     siswaList.forEach((s, i) => {
       const target = buckets[i % buckets.length];
       target.siswa_binaan.push({
-        nama: s.nama_siswa || s.nama || "Siswa",
-        jk: s.jenis_kelamin || s.jk || "L",
-        rombel: s.kelas || s.rombel || "-"
+        nama: s.nama,
+        jk: s.jk,
+        rombel: s.rombel
       });
     });
 
@@ -557,9 +620,11 @@ function renderAll() {
   document.getElementById("inpKepsekNama").value = dok.kepsek_nama || "";
   document.getElementById("inpKepsekNip").value = dok.kepsek_nip || "";
 
+  initWakasekDefault();
   renderMatrix();
   renderGuruWali();
   renderPiket();
+  renderWakasekCards();
   if (appState.jadwal_harian) renderJadwalHarianGrid();
   updateKPI();
   saveToLocalCache();
@@ -573,6 +638,20 @@ function getActiveTugasList() {
     return appState.tugas_lapangan;
   }
   return appState.tugas;
+}
+
+function moveGuruOrder(idx, arah) {
+  const list = getActiveTugasList();
+  const targetIdx = idx + arah;
+  if (targetIdx < 0 || targetIdx >= list.length) return;
+  const temp = list[idx];
+  list[idx] = list[targetIdx];
+  list[targetIdx] = temp;
+  list.forEach((item, i) => {
+    item.urutan = i + 1;
+    item.kode_guru = i + 1;
+  });
+  renderMatrix();
 }
 
 function toggleStatusPensiun(idx) {
@@ -598,11 +677,13 @@ function renderMatrix() {
   let totalIntra = 0, totalTgs = 0, totalBbn = 0;
 
   activeList.forEach(g => {
+    ensureGuruMapelRows(g);
     if (g.status_aktif === "Pensiun") return;
     ROMBEL_KEYS.forEach(r => rombelSums[r.key] += Number(g.jp_rombel?.[r.key] || 0));
   });
 
   const rows = activeList.map((g, idx) => {
+    const mapelRows = ensureGuruMapelRows(g);
     const isPensiun = g.status_aktif === "Pensiun";
     const sumIntra = isPensiun ? 0 : ROMBEL_KEYS.reduce((acc, r) => acc + Number(g.jp_rombel?.[r.key] || 0), 0);
     const sumTgs = isPensiun ? 0 : (g.tugas_tambahan || []).reduce((acc, t) => acc + Number(t.jp || 0), 0);
@@ -611,49 +692,77 @@ function renderMatrix() {
     totalTgs += sumTgs;
     totalBbn += bbn;
 
-    const matchText = g.nama_guru.toLowerCase().includes(keyword) || (g.mapel_diampu || []).join(" ").toLowerCase().includes(keyword);
+    const matchText = g.nama_guru.toLowerCase().includes(keyword) ||
+      mapelRows.map(m => m.mapel).join(" ").toLowerCase().includes(keyword);
     if (!matchText) return "";
     if (filterStatus === "KURANG" && (bbn >= 24 || isPensiun)) return "";
     if (filterStatus === "LEBIH" && (bbn <= 40 || isPensiun)) return "";
     if (filterStatus === "PENSIUN" && !isPensiun) return "";
 
+    const rowSpan = mapelRows.length;
     const rowClass = isPensiun ? "row-warning" : (bbn < 24 || bbn > 40 ? "row-redistribusi" : "");
+    const strikeStyle = isPensiun ? "opacity:0.65; text-decoration:line-through;" : "";
+
     const badgeBbn = isPensiun
       ? `<span class="badge badge-danger">PENSIUN</span>`
       : (bbn < 24 ? `<span class="badge badge-danger">${bbn} JP</span>`
         : (bbn > 40 ? `<span class="badge badge-warn">${bbn} JP</span>` : `<span class="badge badge-ok">${bbn} JP</span>`));
 
     const tgsHtml = (g.tugas_tambahan || []).map((t, i) => `<div>${i + 1}. ${t.nama} <strong>(${t.jp})</strong></div>`).join("");
-    const mapelHtml = (g.mapel_diampu || []).map((m, i) => `<div>${i + 1}. ${m}</div>`).join("");
 
-    const rombelInputs = ROMBEL_KEYS.map(r => {
-      const val = Number(g.jp_rombel?.[r.key] || 0);
-      return `<td class="cell-center">
-        <input type="number" min="0" max="40" ${isPensiun ? "disabled" : ""}
-          class="jp-input ${val > 0 && !isPensiun ? "jp-nonzero" : ""}"
-          value="${val || ""}" onchange="updateCellJP(${idx}, '${r.key}', this.value)" />
-      </td>`;
-    }).join("");
+    return mapelRows.map((mObj, mIdx) => {
+      const subSumIntra = isPensiun ? 0 : ROMBEL_KEYS.reduce((acc, r) => acc + Number(mObj.jp_rombel?.[r.key] || 0), 0);
 
-    return `
-      <tr class="${rowClass}" style="${isPensiun ? "opacity:0.65; text-decoration:line-through;" : ""}">
-        <td class="cell-center">${idx + 1}<br/><small class="text-muted">[K:${g.kode_guru || idx + 1}]</small></td>
-        <td><strong>${g.nama_guru}</strong>${g.nip ? `<br/><small class="text-muted">${g.nip}</small>` : ""}</td>
-        <td>${tgsHtml || "-"}</td>
-        <td>${mapelHtml || "-"}</td>
-        ${rombelInputs}
-        <td class="cell-center cell-bold">${sumIntra}</td>
-        <td class="cell-center cell-bold">${sumTgs}</td>
-        <td class="cell-center">${badgeBbn}</td>
-        <td><small>${g.keterangan || ""}</small></td>
-        <td class="cell-center" style="text-decoration:none;">
-          <button class="btn btn-outline btn-sm" onclick="openModalGuru(${idx})">✏️</button>
-          <button class="btn ${isPensiun ? "btn-success" : "btn-danger"} btn-sm" onclick="toggleStatusPensiun(${idx})" title="Tandai Guru Pensiun / Aktif">
-            ${isPensiun ? "↩️" : "🏖️"}
-          </button>
+      const rombelInputs = ROMBEL_KEYS.map(r => {
+        const val = Number(mObj.jp_rombel?.[r.key] || 0);
+        return `<td class="cell-center">
+          <input type="number" min="0" max="40" ${isPensiun ? "disabled" : ""}
+            class="jp-input ${val > 0 && !isPensiun ? "jp-nonzero" : ""}"
+            value="${val || ""}"
+            onchange="updateCellJP(${idx}, ${mIdx}, '${r.key}', this.value)" />
+        </td>`;
+      }).join("");
+
+      const sharedLeftCells = mIdx === 0 ? `
+        <td rowspan="${rowSpan}" class="cell-center">
+          <strong>${idx + 1}</strong><br/>
+          <small class="text-muted">[K:${g.kode_guru || idx + 1}]</small>
         </td>
-      </tr>
-    `;
+        <td rowspan="${rowSpan}">
+          <strong>${g.nama_guru}</strong>
+          ${g.nip ? `<br/><small class="text-muted">${g.nip}</small>` : ""}
+        </td>
+        <td rowspan="${rowSpan}">${tgsHtml || "-"}</td>
+      ` : "";
+
+      const sharedRightCells = mIdx === 0 ? `
+        <td rowspan="${rowSpan}" class="cell-center cell-bold">${sumTgs}</td>
+        <td rowspan="${rowSpan}" class="cell-center">${badgeBbn}</td>
+        <td rowspan="${rowSpan}"><small>${g.keterangan || ""}</small></td>
+        <td rowspan="${rowSpan}" class="cell-center" style="text-decoration:none; white-space:nowrap;">
+          <div style="display:flex; gap:2px; justify-content:center; margin-bottom:3px;">
+            <button class="btn btn-outline btn-sm" onclick="moveGuruOrder(${idx}, -1)" ${idx === 0 ? "disabled style='opacity:0.35; cursor:not-allowed;'" : ""} title="Geser Urutan Naik">↑</button>
+            <button class="btn btn-outline btn-sm" onclick="moveGuruOrder(${idx}, 1)" ${idx === activeList.length - 1 ? "disabled style='opacity:0.35; cursor:not-allowed;'" : ""} title="Geser Urutan Turun">↓</button>
+          </div>
+          <div style="display:flex; gap:2px; justify-content:center;">
+            <button class="btn btn-outline btn-sm" onclick="openModalGuru(${idx})" title="Edit Mapel & Tugas">✏️</button>
+            <button class="btn ${isPensiun ? "btn-success" : "btn-danger"} btn-sm" onclick="toggleStatusPensiun(${idx})" title="Tandai Guru Pensiun / Aktif">
+              ${isPensiun ? "↩️" : "🏖️"}
+            </button>
+          </div>
+        </td>
+      ` : "";
+
+      return `
+        <tr class="${rowClass}" style="${strikeStyle}">
+          ${sharedLeftCells}
+          <td>${rowSpan > 1 ? `<strong>${mIdx + 1}.</strong> ` : ""}${mObj.mapel || "-"}</td>
+          ${rombelInputs}
+          <td class="cell-center cell-bold" title="Jumlah Jam Mapel Ini">${subSumIntra}</td>
+          ${sharedRightCells}
+        </tr>
+      `;
+    }).join("");
   }).join("");
 
   tbody.innerHTML = rows;
@@ -678,11 +787,14 @@ function renderMatrix() {
   updateKPI();
 }
 
-function updateCellJP(guruIdx, rombelKey, rawVal) {
+function updateCellJP(guruIdx, mapelIdx, rombelKey, rawVal) {
   const val = Math.max(0, parseInt(rawVal, 10) || 0);
   const list = getActiveTugasList();
-  if (!list[guruIdx].jp_rombel) list[guruIdx].jp_rombel = {};
-  list[guruIdx].jp_rombel[rombelKey] = val;
+  const guru = list[guruIdx];
+  ensureGuruMapelRows(guru);
+  if (!guru.jp_mapel[mapelIdx].jp_rombel) guru.jp_mapel[mapelIdx].jp_rombel = {};
+  guru.jp_mapel[mapelIdx].jp_rombel[rombelKey] = val;
+  ensureGuruMapelRows(guru);
   renderMatrix();
 }
 
@@ -695,6 +807,7 @@ function updateKPI() {
   ROMBEL_KEYS.forEach(r => rombelSums[r.key] = 0);
 
   activeList.forEach(g => {
+    ensureGuruMapelRows(g);
     const intra = ROMBEL_KEYS.reduce((a, r) => {
       const v = Number(g.jp_rombel?.[r.key] || 0);
       rombelSums[r.key] += v;
@@ -720,6 +833,7 @@ function updateKPI() {
 /* MODAL EDIT GURU */
 function openModalGuru(idx) {
   const g = getActiveTugasList()[idx];
+  ensureGuruMapelRows(g);
   document.getElementById("editIndex").value = idx;
   document.getElementById("editNama").value = g.nama_guru;
   document.getElementById("editNip").value = g.nip || "";
@@ -765,9 +879,23 @@ function removeTugasTambahanItem(i) {
 function saveModalGuru() {
   const idx = parseInt(document.getElementById("editIndex").value, 10);
   const g = getActiveTugasList()[idx];
+  ensureGuruMapelRows(g);
+
   g.nama_guru = document.getElementById("editNama").value.trim();
   g.nip = document.getElementById("editNip").value.trim();
-  g.mapel_diampu = document.getElementById("editMapel").value.split("\n").map(s => s.trim()).filter(Boolean);
+
+  const newMapels = document.getElementById("editMapel").value
+    .split("\n")
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  const finalMapels = newMapels.length > 0 ? newMapels : ["-"];
+  g.jp_mapel = finalMapels.map((mName, mIdx) => ({
+    mapel: mName,
+    jp_rombel: g.jp_mapel[mIdx] ? g.jp_mapel[mIdx].jp_rombel : {}
+  }));
+
+  ensureGuruMapelRows(g);
   g.tugas_tambahan = modalTempTugas;
   g.keterangan = document.getElementById("editKet").value.trim();
   closeModalGuru();
@@ -783,32 +911,9 @@ function deleteGuruRow() {
   renderAll();
 }
 
-/* RENDER GURU WALI */
 /* =========================================================================
    MANAJEMEN GURU WALI (LAMPIRAN III — FILTER EKSKLUSIF GURU & SISWA)
    ========================================================================= */
-
-let cacheMasterSiswaSupabase = null;
-let filteredSiswaTersedia = [];
-
-// Hubungkan tombol "+ Tambah Kelompok Guru Wali" di bindEvents():
-// Pastikan baris di bindEvents() memanggil openModalTambahGuruWali:
-document.getElementById("btnTambahGuruWali")?.replaceWith(
-  (() => {
-    const oldBtn = document.getElementById("btnTambahGuruWali");
-    if (!oldBtn) return null;
-    const newBtn = oldBtn.cloneNode(true);
-    newBtn.addEventListener("click", openModalTambahGuruWali);
-    return newBtn;
-  })()
-);
-
-function normalisasiNamaPembanding(nama) {
-  return (nama || "")
-    .split(",")[0]
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-}
 
 function renderGuruWali() {
   const wrap = document.getElementById("waliContainer");
@@ -861,12 +966,10 @@ async function openModalTambahGuruWali() {
   const inpManual = document.getElementById("inputManualGuruWali");
   inpManual.value = "";
 
-  // Kumpulkan nama guru yang SUDAH menjadi Guru Wali
   const sudahWaliSet = new Set(
     appState.guru_wali.map(gw => normalisasiNamaPembanding(gw.nama_guru))
   );
 
-  // Ambil kandidat dari daftar GTK aktif di SK (kecuali yang Pensiun)
   const kandidatMap = new Map();
   (appState.tugas || []).forEach(g => {
     if (g.status_aktif === "Pensiun") return;
@@ -876,7 +979,6 @@ async function openModalTambahGuruWali() {
     }
   });
 
-  // Gabungkan juga dengan tabel master 'guru' di Supabase jika terhubung
   const db = getDbClient();
   if (db) {
     try {
@@ -936,15 +1038,12 @@ function confirmTambahGuruWali() {
   renderGuruWali();
 }
 
-/* MODAL TAMBAH SISWA BINAAN (HANYA SISWA YANG BELUM PUNYA GURU WALI) */
 async function ambilSemuaSiswaDariSupabase() {
   const db = getDbClient();
   if (!db) throw new Error("Koneksi Supabase belum aktif.");
 
-  // Coba ambil dari tabel 'siswa' tanpa .order() kolom spesifik agar tidak error jika nama kolom berbeda
   let { data, error } = await db.from("siswa").select("*").limit(2000);
 
-  // Fallback otomatis ke 'dapodik_siswa' jika tabel 'siswa' kosong atau tidak ditemukan
   if (error || !data || data.length === 0) {
     const resDapodik = await db.from("dapodik_siswa").select("*").limit(2000);
     if (!resDapodik.error && resDapodik.data && resDapodik.data.length > 0) {
@@ -962,7 +1061,6 @@ async function ambilSemuaSiswaDariSupabase() {
     rombel: (s.kelas || s.rombel || s.nama_rombel || "-").toString().trim()
   })).filter(s => s.nama);
 
-  // Urutkan di sisi browser berdasarkan kelas lalu nama siswa
   hasil.sort((a, b) => a.rombel.localeCompare(b.rombel) || a.nama.localeCompare(b.nama));
   return hasil;
 }
@@ -1001,7 +1099,6 @@ async function openModalTambahSiswaWali(gIdx) {
     return;
   }
 
-  // Kumpulkan siswa yang SUDAH memiliki Guru Wali di kelompok mana pun
   const siswaSudahPunyaWali = new Set();
   appState.guru_wali.forEach(itemGw => {
     (itemGw.siswa_binaan || []).forEach(sb => {
@@ -1043,7 +1140,7 @@ function filterDaftarSiswaBelumWali() {
     return;
   }
 
-  box.innerHTML = hasil.map((s, idx) => `
+  box.innerHTML = hasil.map(s => `
     <label style="display:flex; align-items:center; justify-content:space-between; padding:6px 8px; border-bottom:1px solid #f1f5f9; cursor:pointer;">
       <span style="display:flex; align-items:center; gap:8px;">
         <input type="checkbox" class="chk-siswa-wali"
@@ -1236,20 +1333,23 @@ function autoGenerateJadwalHarian() {
   sumberTugas.forEach((g, idx) => {
     if (g.status_aktif === "Pensiun") return;
     const kodeGuru = g.kode_guru || (idx + 1);
-    const kodeMapel = deteksiKodeMapelUtama(g.mapel_diampu);
+    const mapelRows = ensureGuruMapelRows(g);
 
-    ROMBEL_KEYS.forEach(r => {
-      let sisaJP = Number(g.jp_rombel?.[r.key] || 0);
-      while (sisaJP > 0) {
-        const blok = sisaJP >= 4 ? 2 : sisaJP;
-        rombelQueues[r.key].push({
-          kode_mapel: kodeMapel,
-          kode_guru: kodeGuru,
-          nama_guru: g.nama_guru,
-          durasi: blok
-        });
-        sisaJP -= blok;
-      }
+    mapelRows.forEach(mObj => {
+      const kodeMapel = deteksiKodeMapelUtama([mObj.mapel]);
+      ROMBEL_KEYS.forEach(r => {
+        let sisaJP = Number(mObj.jp_rombel?.[r.key] || 0);
+        while (sisaJP > 0) {
+          const blok = sisaJP >= 4 ? 2 : sisaJP;
+          rombelQueues[r.key].push({
+            kode_mapel: kodeMapel,
+            kode_guru: kodeGuru,
+            nama_guru: g.nama_guru,
+            durasi: blok
+          });
+          sisaJP -= blok;
+        }
+      });
     });
   });
 
@@ -1528,11 +1628,16 @@ function renderPreview() {
   if (filter === "JADWAL") {
     if (!appState.jadwal_harian) autoGenerateJadwalHarian();
     html = buildJadwalHarianPrintHtml(appState.dokumen);
+  } else if (filter === "SK_WAKASEK") {
+    initWakasekDefault();
+    html = buildSKWakasekPrintHtml(appState);
   } else {
     html = buildFullSKHtml(appState, filter);
   }
-  document.getElementById("printPreviewWrapper").innerHTML = html;
-  document.getElementById("printArea").innerHTML = html;
+  const prevWrap = document.getElementById("printPreviewWrapper");
+  const printArea = document.getElementById("printArea");
+  if (prevWrap) prevWrap.innerHTML = html;
+  if (printArea) printArea.innerHTML = html;
 }
 
 /* EKSPOR EXCEL (.XLSX) */
@@ -1541,23 +1646,29 @@ function exportToExcel() {
 
   const buildSheetTugas = (listData) => {
     const header = ["No", "Kode", "Status", "Nama Guru", "NIP", "Tugas Tambahan", "Mata Pelajaran", ...ROMBEL_KEYS.map(r => r.label), "Jml Jam", "Tgs Tambahan", "Total Beban", "Keterangan"];
-    const rows = listData.map((g, idx) => {
-      const intra = ROMBEL_KEYS.reduce((a, r) => a + Number(g.jp_rombel?.[r.key] || 0), 0);
+    const rows = [];
+    listData.forEach((g, idx) => {
+      const mapelRows = ensureGuruMapelRows(g);
+      const intraTotal = ROMBEL_KEYS.reduce((a, r) => a + Number(g.jp_rombel?.[r.key] || 0), 0);
       const tgs = (g.tugas_tambahan || []).reduce((a, t) => a + Number(t.jp || 0), 0);
-      return [
-        idx + 1,
-        g.kode_guru || idx + 1,
-        g.status_aktif || "Aktif",
-        g.nama_guru,
-        g.nip || "",
-        (g.tugas_tambahan || []).map(t => `${t.nama} (${t.jp} JP)`).join("; "),
-        (g.mapel_diampu || []).join("; "),
-        ...ROMBEL_KEYS.map(r => Number(g.jp_rombel?.[r.key] || 0)),
-        intra,
-        tgs,
-        intra + tgs,
-        g.keterangan || ""
-      ];
+
+      mapelRows.forEach((mObj, mIdx) => {
+        const subIntra = ROMBEL_KEYS.reduce((a, r) => a + Number(mObj.jp_rombel?.[r.key] || 0), 0);
+        rows.push([
+          mIdx === 0 ? idx + 1 : "",
+          mIdx === 0 ? (g.kode_guru || idx + 1) : "",
+          mIdx === 0 ? (g.status_aktif || "Aktif") : "",
+          mIdx === 0 ? g.nama_guru : "",
+          mIdx === 0 ? (g.nip || "") : "",
+          mIdx === 0 ? (g.tugas_tambahan || []).map(t => `${t.nama} (${t.jp} JP)`).join("; ") : "",
+          mObj.mapel || "-",
+          ...ROMBEL_KEYS.map(r => Number(mObj.jp_rombel?.[r.key] || 0)),
+          subIntra,
+          mIdx === 0 ? tgs : "",
+          mIdx === 0 ? (intraTotal + tgs) : "",
+          mIdx === 0 ? (g.keterangan || "") : ""
+        ]);
+      });
     });
     return XLSX.utils.aoa_to_sheet([header, ...rows]);
   };
@@ -1589,6 +1700,7 @@ function exportToExcel() {
 
   XLSX.writeFile(wb, `SK_dan_Jadwal_${appState.dokumen.semester}_${appState.dokumen.tahun_ajaran.replace("/", "-")}_SMKN1_Wakatobi.xlsx`);
 }
+
 /* =========================================================================
    GENERATOR SK TUGAS TAMBAHAN KOLEKTIF WAKIL KEPALA SEKOLAH
    ========================================================================= */
@@ -1771,19 +1883,9 @@ function updateUraianWakasek(idx, rawText) {
   saveToLocalCache();
 }
 
-// Hubungkan tombol di Tab 5
-document.getElementById("btnSyncWakasekDariTugas")?.addEventListener("click", () => syncWakasekFromMatriksTugas(false));
-document.getElementById("btnPrintSKWakasek")?.addEventListener("click", () => {
-  const filterEl = document.getElementById("filterPrintBagian");
-  if (filterEl) filterEl.value = "SK_WAKASEK";
-  renderPreview();
-  window.print();
-});
 /* =========================================================================
    SINKRONISASI RELASIONAL GURU WALI KE TABEL REKAP SUPABASE
    ========================================================================= */
-
-document.getElementById("btnSyncRekapWali")?.addEventListener("click", () => syncGuruWaliToSupabase(false));
 
 async function syncGuruWaliToSupabase(silent = false) {
   const db = getDbClient();
@@ -1803,13 +1905,11 @@ async function syncGuruWaliToSupabase(silent = false) {
     const tahunAjaran = dok.tahun_ajaran || "2026/2027";
     const semester = dok.semester || "Genap";
 
-    // Peta NIP guru dari matriks pembagian tugas
     const nipMap = new Map();
     (appState.tugas || []).forEach(g => {
       nipMap.set(normalisasiNamaPembanding(g.nama_guru), g.nip || "");
     });
 
-    // Susun baris relasional flat (Guru Wali <-> Siswa Binaan)
     const rekapRows = [];
     const seenSiswaKey = new Set();
 
@@ -1817,7 +1917,7 @@ async function syncGuruWaliToSupabase(silent = false) {
       const nipGuru = nipMap.get(normalisasiNamaPembanding(gw.nama_guru)) || "";
       (gw.siswa_binaan || []).forEach(s => {
         const unikKey = `${s.nama.trim().toLowerCase()}|${(s.rombel || "-").trim().toLowerCase()}`;
-        if (seenSiswaKey.has(unikKey)) return; // Cegah duplikat siswa
+        if (seenSiswaKey.has(unikKey)) return;
         seenSiswaKey.add(unikKey);
 
         rekapRows.push({
@@ -1835,7 +1935,6 @@ async function syncGuruWaliToSupabase(silent = false) {
       });
     });
 
-    // Hapus data periode aktif sebelumnya agar bersih dari siswa yang dihapus/dipindah
     const { error: delErr } = await db
       .from("sk_guru_wali_rekap")
       .delete()
@@ -1844,14 +1943,12 @@ async function syncGuruWaliToSupabase(silent = false) {
 
     if (delErr) throw delErr;
 
-    // Insert massal bertahap (chunk 500 baris agar aman)
     for (let i = 0; i < rekapRows.length; i += 500) {
       const chunk = rekapRows.slice(i, i + 500);
       const { error: insErr } = await db.from("sk_guru_wali_rekap").insert(chunk);
       if (insErr) throw insErr;
     }
 
-    // Jika dokumen SK sudah punya ID di Supabase, perbarui juga tabel lampiran sk_guru_wali
     if (dok.id) {
       await db.from("sk_guru_wali").delete().eq("sk_id", dok.id);
       const lampiranRows = (appState.guru_wali || []).map((w, idx) => ({
