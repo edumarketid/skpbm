@@ -1580,6 +1580,7 @@ function autoGenerateJadwalHarian() {
   const sumberTugas = getTugasLapanganList();
   const hariList = Object.keys(JADWAL_TEMPLATE_WAKTU);
 
+  // Hitung total beban JP masing-masing guru
   const guruTotalJP = {};
   sumberTugas.forEach((g, idx) => {
     const kode = idx + 1;
@@ -1590,6 +1591,7 @@ function autoGenerateJadwalHarian() {
     guruTotalJP[kode] = ROMBEL_KEYS.reduce((sum, r) => sum + Number(g.jp_rombel?.[r.key] || 0), 0);
   });
 
+  // Susun paket blok pertemuan tanpa 1 JP berdiri sendiri (hanya 3 JP & 2 JP)
   const allPackages = [];
   sumberTugas.forEach((g, idx) => {
     const nomorUrutLapangan = idx + 1;
@@ -1646,12 +1648,59 @@ function autoGenerateJadwalHarian() {
     return true;
   };
 
+  // Cari seluruh jendela slot kosong kontinu sepanjang `durasi` pada satu rombel
+  const cariJendelaKosongUtuh = (grid, rombelKey, durasi, excludeHari = null, excludeIndices = []) => {
+    const hasil = [];
+    for (const h of hariList) {
+      const rows = grid[h];
+      const pbmIdx = [];
+      rows.forEach((row, idx) => { if (row.tipe === "PBM") pbmIdx.push(idx); });
+
+      for (let i = 0; i <= pbmIdx.length - durasi; i++) {
+        const slice = pbmIdx.slice(i, i + durasi);
+        if (durasi > 1 && !isBlokKontinuTanpaJeda(rows, slice)) continue;
+        if (h === excludeHari && slice.some(idx => excludeIndices.includes(idx))) continue;
+
+        const semuaKosong = slice.every(idx => rows[idx].slots[rombelKey].length === 0);
+        if (semuaKosong) {
+          hasil.push({ hari: h, sliceIdx: slice });
+        }
+      }
+    }
+    return hasil;
+  };
+
+  // Pecah penghuni di dalam sebuah jendela menjadi blok-blok utuh per pasangan (kode_mapel + kode_guru)
+  const ekstrakBlokPenghuni = (hariRows, sliceIdx, rombelKey) => {
+    const blokPenghuni = [];
+    let current = null;
+    for (const rIdx of sliceIdx) {
+      const items = hariRows[rIdx].slots[rombelKey];
+      if (items.length === 0) {
+        current = null;
+        continue;
+      }
+      const it = items[0];
+      if (current && current.kode_mapel === it.kode_mapel && current.kode_guru === it.kode_guru) {
+        current.indices.push(rIdx);
+      } else {
+        current = {
+          kode_mapel: it.kode_mapel,
+          kode_guru: it.kode_guru,
+          indices: [rIdx]
+        };
+        blokPenghuni.push(current);
+      }
+    }
+    return blokPenghuni;
+  };
+
   const jadwalBaru = buatGridKosong();
   const paketTertunda = [];
 
+  // LAPIS 1: Penempatan langsung blok 3 JP & 2 JP utuh
   for (const paket of allPackages) {
     let ditempatkan = false;
-
     for (const hari of hariList) {
       const hariRows = jadwalBaru[hari];
       const pbmIndices = [];
@@ -1660,6 +1709,15 @@ function autoGenerateJadwalHarian() {
       for (let i = 0; i <= pbmIndices.length - paket.durasi; i++) {
         const sliceIdx = pbmIndices.slice(i, i + paket.durasi);
         if (paket.durasi > 1 && !isBlokKontinuTanpaJeda(hariRows, sliceIdx)) continue;
+
+        // Hindari menaruh mapel & guru yang sama di hari yang sama secara terpisah
+        const sudahAdaDiHariIni = hariRows.some(row =>
+          row.tipe === "PBM" &&
+          (row.slots[paket.rombelKey] || []).some(
+            it => it.kode_mapel === paket.kode_mapel && it.kode_guru === paket.kode_guru
+          )
+        );
+        if (sudahAdaDiHariIni && paket.durasi <= 3) continue;
 
         const bisaMasuk = sliceIdx.every(rIdx => {
           const baris = hariRows[rIdx];
@@ -1679,19 +1737,10 @@ function autoGenerateJadwalHarian() {
       }
       if (ditempatkan) break;
     }
-
-    if (!ditempatkan) {
-      paketTertunda.push(paket);
-    }
+    if (!ditempatkan) paketTertunda.push(paket);
   }
 
-  const allPbmPositions = [];
-  hariList.forEach(hari => {
-    jadwalBaru[hari].forEach((row, rIdx) => {
-      if (row.tipe === "PBM") allPbmPositions.push({ hari, rIdx });
-    });
-  });
-
+  // LAPIS 2: Auto-Swap Blok-ke-Blok Utuh (penghuni lama juga dipindah secara UTUH ke jendela kosong)
   const masihTertinggal = [];
   for (const paket of paketTertunda) {
     let masukBlokUtuh = false;
@@ -1708,46 +1757,69 @@ function autoGenerateJadwalHarian() {
         const guruBebasDiSlice = sliceIdx.every(rIdx => !isGuruBentrok(hariRows[rIdx], paket.kode_guru, paket.rombelKey));
         if (!guruBebasDiSlice) continue;
 
-        const selTerisi = sliceIdx.filter(rIdx => hariRows[rIdx].slots[paket.rombelKey].length === 1);
-        const selKosongLain = allPbmPositions.filter(pos =>
-          !(pos.hari === hari && sliceIdx.includes(pos.rIdx)) &&
-          jadwalBaru[pos.hari][pos.rIdx].slots[paket.rombelKey].length === 0
-        );
+        // Pastikan seluruh blok penghuni di dalam sliceIdx tidak terpotong di batas luar sliceIdx
+        const prevIdx = sliceIdx[0] - 1;
+        const nextIdx = sliceIdx[sliceIdx.length - 1] + 1;
+        const firstSlot = hariRows[sliceIdx[0]].slots[paket.rombelKey][0];
+        const lastSlot = hariRows[sliceIdx[sliceIdx.length - 1]].slots[paket.rombelKey][0];
 
-        if (selTerisi.length <= selKosongLain.length) {
-          const rencanaPindah = [];
-          const dipakaiPos = new Set();
-          let semuaBisaPindah = true;
+        if (firstSlot && prevIdx >= 0 && hariRows[prevIdx].tipe === "PBM") {
+          const prevSlot = hariRows[prevIdx].slots[paket.rombelKey][0];
+          if (prevSlot && prevSlot.kode_mapel === firstSlot.kode_mapel && prevSlot.kode_guru === firstSlot.kode_guru) continue;
+        }
+        if (lastSlot && nextIdx < hariRows.length && hariRows[nextIdx].tipe === "PBM") {
+          const nextSlot = hariRows[nextIdx].slots[paket.rombelKey][0];
+          if (nextSlot && nextSlot.kode_mapel === lastSlot.kode_mapel && nextSlot.kode_guru === lastSlot.kode_guru) continue;
+        }
 
-          for (const rIdx of selTerisi) {
-            const penghuni = hariRows[rIdx].slots[paket.rombelKey][0];
-            const targetPos = selKosongLain.find((pos, pIdx) =>
-              !dipakaiPos.has(pIdx) &&
-              !isGuruBentrok(jadwalBaru[pos.hari][pos.rIdx], penghuni.kode_guru, paket.rombelKey)
-            );
-            if (!targetPos) {
-              semuaBisaPindah = false;
-              break;
-            }
-            const targetIdx = selKosongLain.indexOf(targetPos);
-            dipakaiPos.add(targetIdx);
-            rencanaPindah.push({ dariRIdx: rIdx, kePos: targetPos, penghuni });
-          }
+        const daftarBlokLama = ekstrakBlokPenghuni(hariRows, sliceIdx, paket.rombelKey);
+        const rencanaPindahBlok = [];
+        const terpakaiSlotSet = new Set();
+        let semuaBlokLamaBisaPindahUtuh = true;
 
-          if (semuaBisaPindah) {
-            rencanaPindah.forEach(p => {
-              jadwalBaru[p.kePos.hari][p.kePos.rIdx].slots[paket.rombelKey] = [{ ...p.penghuni }];
-              hariRows[p.dariRIdx].slots[paket.rombelKey] = [];
-            });
-            sliceIdx.forEach(rIdx => {
-              hariRows[rIdx].slots[paket.rombelKey] = [{
-                kode_mapel: paket.kode_mapel,
-                kode_guru: paket.kode_guru
-              }];
-            });
-            masukBlokUtuh = true;
+        for (const blokLama of daftarBlokLama) {
+          const durasiLama = blokLama.indices.length;
+          const kandidatJendela = cariJendelaKosongUtuh(jadwalBaru, paket.rombelKey, durasiLama, hari, sliceIdx);
+
+          const jendelaCocok = kandidatJendela.find(win => {
+            const keyWin = `${win.hari}:${win.sliceIdx.join(",")}`;
+            if (terpakaiSlotSet.has(keyWin)) return false;
+            return win.sliceIdx.every(idx => !isGuruBentrok(jadwalBaru[win.hari][idx], blokLama.kode_guru, paket.rombelKey));
+          });
+
+          if (!jendelaCocok) {
+            semuaBlokLamaBisaPindahUtuh = false;
             break;
           }
+
+          terpakaiSlotSet.add(`${jendelaCocok.hari}:${jendelaCocok.sliceIdx.join(",")}`);
+          rencanaPindahBlok.push({ blokLama, tujuan: jendelaCocok });
+        }
+
+        if (semuaBlokLamaBisaPindahUtuh) {
+          // Pindahkan blok lama secara utuh ke jendela kosong baru
+          rencanaPindahBlok.forEach(p => {
+            p.blokLama.indices.forEach(oldIdx => {
+              hariRows[oldIdx].slots[paket.rombelKey] = [];
+            });
+            p.tujuan.sliceIdx.forEach(newIdx => {
+              jadwalBaru[p.tujuan.hari][newIdx].slots[paket.rombelKey] = [{
+                kode_mapel: p.blokLama.kode_mapel,
+                kode_guru: p.blokLama.kode_guru
+              }];
+            });
+          });
+
+          // Tempatkan paket baru secara utuh
+          sliceIdx.forEach(rIdx => {
+            hariRows[rIdx].slots[paket.rombelKey] = [{
+              kode_mapel: paket.kode_mapel,
+              kode_guru: paket.kode_guru
+            }];
+          });
+
+          masukBlokUtuh = true;
+          break;
         }
       }
       if (masukBlokUtuh) break;
@@ -1771,7 +1843,7 @@ function autoGenerateJadwalHarian() {
       `Jadwal di-generate dengan blok 2 JP & 3 JP utuh, namun terdapat ${masihTertinggal.length} blok yang belum mendapat jendela kontinu bebas bentrok:\n\n${detail}\n\nBapak dapat mengatur ulang posisi blok secara manual dengan mengklik sel pada tabel jadwal.`
     );
   } else {
-    alert("Sempurna! Seluruh alokasi mapel masuk 100% dengan blok 2 JP & 3 JP utuh (tanpa ada 1 JP berdiri sendiri dan 0 bentrok)!");
+    alert("Sempurna! Seluruh blok 2 JP & 3 JP masuk secara utuh tanpa ada 1 JP berdiri sendiri dan 0 bentrok!");
   }
 }
 
