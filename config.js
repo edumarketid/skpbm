@@ -36,7 +36,8 @@ const ROMBEL_KEYS = [
 ];
 
 const MASTER_TUGAS_TAMBAHAN = [
-  { nama: "Kepala Sekolah / Plt. Kepala Sekolah", jp: 24 },
+  { nama: "Kepala Sekolah", jp: 24 },
+  { nama: "Plt. Kepala Sekolah", jp: 0 },
   { nama: "Wakasek Kurikulum", jp: 12 },
   { nama: "Wakasek Kesiswaan", jp: 12 },
   { nama: "Wakasek Sarpras", jp: 12 },
@@ -52,10 +53,13 @@ const MASTER_TUGAS_TAMBAHAN = [
   { nama: "Ka. Bengkel TKJ", jp: 12 },
   { nama: "Ka. Bengkel Perhotelan", jp: 12 },
   { nama: "Ka. Laboratorium", jp: 12 },
+  { nama: "Ka. Laboratorium PAI", jp: 12 },
+  { nama: "TBQ", jp: 6 },
   { nama: "Wali Kelas", jp: 2 },
   { nama: "Guru Wali", jp: 2 },
-  { nama: "Koordinator P5", jp: 2 },
-  { nama: "Pembina Ekstrakurikuler", jp: 2 }
+  { nama: "Koordinator Kokurikuler", jp: 2 },
+  { nama: "Pembina Ekstrakurikuler", jp: 2 },
+  { nama: "Petugas Piket", jp: 1 }
 ];
 const MASTER_KODE_MAPEL = [
   { kode: "A", nama: "Pendidikan Agama Islam & Budi Pekerti" },
