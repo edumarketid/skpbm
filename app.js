@@ -4,7 +4,7 @@
 //  Mapel per Kelas, & Kunci Hari/Jam Mengajar Guru)
 // =========================================================================
 
-const LOCAL_CACHE_KEY = "esk_smkn1_wakatobi_cache_v6";
+const LOCAL_CACHE_KEY = "esk_smkn1_wakatobi_cache_v7";
 const ALOKASI_MAPEL_STORAGE_KEY = "esk_target_alokasi_mapel_v1";
 const KUNCI_JADWAL_STORAGE_KEY = "esk_kunci_jadwal_guru_v1";
 
