@@ -1,9 +1,10 @@
 // =========================================================================
 // APP.JS UTUH — E-SK PEMBAGIAN TUGAS & JADWAL PBM SMKN 1 WAKATOBI
-// (Tersinkronisasi penuh dengan config.js terbaru & Supabase)
+// (Mapel membaca MASTER_KODE_MAPEL config.js & Kode Guru Jadwal mengikuti
+//  nomor urut Pembagian Tugas Lapangan)
 // =========================================================================
 
-const LOCAL_CACHE_KEY = "esk_smkn1_wakatobi_cache_v3";
+const LOCAL_CACHE_KEY = "esk_smkn1_wakatobi_cache_v4";
 
 let appState = {
   activeMode: "SK",
@@ -61,6 +62,108 @@ function normalisasiNamaPembanding(nama) {
 }
 
 /* =========================================================================
+   PEMBACAAN & PENYELARASAN DAFTAR MAPEL DARI CONFIG.JS (MASTER_KODE_MAPEL)
+   ========================================================================= */
+
+function getMasterMapelListFromConfig() {
+  if (typeof MASTER_KODE_MAPEL === "undefined" || !Array.isArray(MASTER_KODE_MAPEL)) return [];
+  return MASTER_KODE_MAPEL.map(item => ({
+    kode: item.kode,
+    nama: item.nama
+  }));
+}
+
+function deteksiKodeMapelDariConfig(namaMapel) {
+  const txt = (namaMapel || "").trim().toLowerCase();
+  if (!txt || txt === "-") return "R";
+
+  const masterList = getMasterMapelListFromConfig();
+  // 1. Cek kecocokan persis (case-insensitive) dengan MASTER_KODE_MAPEL di config.js
+  const exact = masterList.find(m => m.nama.toLowerCase() === txt);
+  if (exact) return exact.kode;
+
+  // 2. Cek kecocokan kata kunci spesifik sesuai urutan kode A–Z di config.js
+  if (txt.includes("agama")) return "A";
+  if (txt.includes("pancasila")) return "B";
+  if (txt.includes("indonesia tingkat lanjut") || txt.includes("bahasa indonesia lanjut")) return "X";
+  if (txt.includes("indonesia")) return "C";
+  if (txt.includes("matematika")) return "D";
+  if (txt.includes("sejarah")) return "E";
+  if (txt.includes("inggris")) return "F";
+  if (txt.includes("seni")) return "G";
+  if (txt.includes("mulok") || txt.includes("potensi daerah")) return "H";
+  if (txt.includes("jasmani") || txt.includes("pjok")) return "J";
+  if (txt.includes("informatika")) return "K";
+  if (txt.includes("ipas") || txt.includes("ilmu pengetahuan alam dan sosial")) return "L";
+  if (txt.includes("kreativitas") || txt.includes("kewirausahaan") || txt.includes("kik")) return "M";
+  if (txt.includes("dasar-dasar") && (txt.includes("otomotif") || txt.includes("tkr"))) return "N";
+  if (txt.includes("dasar-dasar") && (txt.includes("tjkt") || txt.includes("tkj") || txt.includes("jaringan"))) return "O";
+  if (txt.includes("dasar-dasar") && (txt.includes("perikanan") || txt.includes("appl"))) return "P";
+  if (txt.includes("dasar-dasar") && (txt.includes("perhotelan") || txt.includes("phl"))) return "Q";
+  if (txt.includes("dasar-dasar")) return "N";
+  if (txt.includes("kendaraan ringan") || txt.includes("tkr")) return "R";
+  if (txt.includes("komputer dan jaringan") || txt.includes("tkj")) return "S";
+  if (txt.includes("perikanan") || txt.includes("appl")) return "T";
+  if (txt.includes("perhotelan") || txt.includes("phl")) return "U";
+  if (txt.includes("fisika")) return "V";
+  if (txt.includes("biologi")) return "W";
+  if (txt.includes("bimbingan") || txt.includes("konseling")) return "Y";
+  if (txt.includes("praktek kerja") || txt.includes("pkl")) return "Z";
+  return "R";
+}
+
+function selaraskanNamaMapelDenganConfig(rawNama) {
+  const txt = (rawNama || "").trim();
+  if (!txt || txt === "-") return txt || "-";
+
+  const masterList = getMasterMapelListFromConfig();
+  if (masterList.length === 0) return txt;
+
+  // Jika sudah sama persis dengan salah satu nama di MASTER_KODE_MAPEL, pertahankan
+  const exact = masterList.find(m => m.nama.toLowerCase() === txt.toLowerCase());
+  if (exact) return exact.nama;
+
+  // Petakan nama singkatan/lama ke nama resmi di MASTER_KODE_MAPEL config.js
+  const kode = deteksiKodeMapelDariConfig(txt);
+  const foundByKode = masterList.find(m => m.kode === kode);
+
+  // Khusus Dasar-Dasar Program Keahlian (N/O/P/Q di config.js bernama sama), pertahankan konteks jurusan bila ada
+  if (["N", "O", "P", "Q"].includes(kode) && txt.toLowerCase().includes("dasar-dasar")) {
+    return foundByKode ? foundByKode.nama : txt;
+  }
+
+  // Untuk mapel standar A–M dan R–Z, gunakan nama baku dari MASTER_KODE_MAPEL bila cocok
+  const lower = txt.toLowerCase();
+  if (
+    lower.includes("agama islam") ||
+    lower.includes("pancasila") ||
+    lower.includes("bahasa indonesia") ||
+    lower.includes("matematika") ||
+    lower.includes("sejarah") ||
+    lower.includes("bahasa inggris") ||
+    lower.includes("seni") ||
+    lower.includes("potensi daerah") ||
+    lower.includes("jasmani") ||
+    lower.includes("pjok") ||
+    lower.includes("informatika") ||
+    lower.includes("ipas") ||
+    lower.includes("kreativitas") ||
+    lower.includes("kendaraan ringan") ||
+    lower.includes("komputer dan jaringan") ||
+    lower.includes("perikanan") ||
+    lower.includes("perhotelan") ||
+    lower.includes("fisika") ||
+    lower.includes("biologi") ||
+    lower.includes("bimbingan") ||
+    lower.includes("praktek kerja")
+  ) {
+    return foundByKode ? foundByKode.nama : txt;
+  }
+
+  return txt;
+}
+
+/* =========================================================================
    SINKRONISASI NILAI JP TUGAS TAMBAHAN & MULTI-MAPEL PER GURU
    ========================================================================= */
 
@@ -68,14 +171,12 @@ function syncTugasTambahanDenganConfig(g) {
   if (!g || !Array.isArray(g.tugas_tambahan) || typeof MASTER_TUGAS_TAMBAHAN === "undefined") return;
   g.tugas_tambahan.forEach(t => {
     const namaLower = (t.nama || "").trim().toLowerCase();
-    // Cocokkan persis dengan daftar MASTER_TUGAS_TAMBAHAN di config.js
     const exactMatch = MASTER_TUGAS_TAMBAHAN.find(m => m.nama.toLowerCase() === namaLower);
     if (exactMatch) {
       t.nama = exactMatch.nama;
       t.jp = Number(exactMatch.jp);
       return;
     }
-    // Cocokkan awalan untuk tugas dinamis seperti "Wali Kelas X TKJ" -> 2 JP
     if (namaLower.startsWith("wali kelas")) {
       t.jp = 2;
     } else if (namaLower.includes("plt. kepala sekolah")) {
@@ -94,6 +195,9 @@ function ensureGuruMapelRows(g) {
   }
 
   if (Array.isArray(g.jp_mapel) && g.jp_mapel.length > 0) {
+    g.jp_mapel.forEach(m => {
+      m.mapel = selaraskanNamaMapelDenganConfig(m.mapel);
+    });
     g.mapel_diampu = g.jp_mapel.map(m => m.mapel).filter(Boolean);
     const mergedRombel = {};
     ROMBEL_KEYS.forEach(r => mergedRombel[r.key] = 0);
@@ -107,7 +211,9 @@ function ensureGuruMapelRows(g) {
   }
 
   // Migrasi otomatis dari format 1 baris lama
-  const mapels = (g.mapel_diampu && g.mapel_diampu.length > 0) ? g.mapel_diampu : ["-"];
+  const mapels = (g.mapel_diampu && g.mapel_diampu.length > 0)
+    ? g.mapel_diampu.map(m => selaraskanNamaMapelDenganConfig(m))
+    : ["-"];
   const cleanRombel = {};
   ROMBEL_KEYS.forEach(r => cleanRombel[r.key] = Number(g.jp_rombel?.[r.key] || 0));
 
@@ -115,12 +221,14 @@ function ensureGuruMapelRows(g) {
     mapel: mName,
     jp_rombel: idx === 0 ? JSON.parse(JSON.stringify(cleanRombel)) : {}
   }));
+  g.mapel_diampu = g.jp_mapel.map(m => m.mapel).filter(Boolean);
   return g.jp_mapel;
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
   initTabs();
   initSelectTugasDropdown();
+  ensureModalMapelPickerUI();
   bindEvents();
   await loadInitialData();
 });
@@ -148,6 +256,49 @@ function initSelectTugasDropdown() {
     MASTER_TUGAS_TAMBAHAN.map(t => `<option value="${t.nama}|${t.jp}">${t.nama} (${t.jp} JP)</option>`).join("");
 }
 
+/* =========================================================================
+   DROPDOWN PEMILIH MAPEL DARI CONFIG.JS DI MODAL EDIT GURU
+   ========================================================================= */
+
+function ensureModalMapelPickerUI() {
+  const editMapelEl = document.getElementById("editMapel");
+  if (!editMapelEl) return;
+
+  let pickerWrap = document.getElementById("mapelConfigPickerWrap");
+  if (!pickerWrap) {
+    pickerWrap = document.createElement("div");
+    pickerWrap.id = "mapelConfigPickerWrap";
+    pickerWrap.style.cssText = "display:flex; gap:6px; margin-bottom:6px;";
+    pickerWrap.innerHTML = `
+      <select id="selectMasterMapelConfig" class="form-control" style="flex:1;"></select>
+      <button type="button" id="btnTambahMapelDariConfig" class="btn btn-outline btn-sm" style="white-space:nowrap;">+ Tambah Mapel</button>
+    `;
+    editMapelEl.parentNode.insertBefore(pickerWrap, editMapelEl);
+
+    document.getElementById("btnTambahMapelDariConfig").addEventListener("click", () => {
+      const sel = document.getElementById("selectMasterMapelConfig");
+      const val = (sel?.value || "").trim();
+      if (!val) return;
+      const currentLines = editMapelEl.value
+        .split("\n")
+        .map(s => s.trim())
+        .filter(s => s && s !== "-");
+      if (!currentLines.includes(val)) {
+        currentLines.push(val);
+      }
+      editMapelEl.value = currentLines.join("\n");
+      sel.value = "";
+    });
+  }
+
+  const selMapel = document.getElementById("selectMasterMapelConfig");
+  if (selMapel) {
+    const masterList = getMasterMapelListFromConfig();
+    selMapel.innerHTML = `<option value="">-- Pilih Mata Pelajaran (dari config.js) --</option>` +
+      masterList.map(m => `<option value="${m.nama}">[${m.kode}] ${m.nama}</option>`).join("");
+  }
+}
+
 function bindEvents() {
   document.getElementById("btnCloneGenap")?.addEventListener("click", cloneGanjilToGenap);
   document.getElementById("btnSaveAll")?.addEventListener("click", saveToSupabase);
@@ -171,6 +322,10 @@ function bindEvents() {
   document.getElementById("btnSalinSKKeLapangan")?.addEventListener("click", () => {
     if (!confirm("Salin seluruh data pembagian tugas dari Mode SK (Administrasi) ke Mode Lapangan?")) return;
     appState.tugas_lapangan = JSON.parse(JSON.stringify(appState.tugas));
+    appState.tugas_lapangan.forEach((item, i) => {
+      item.urutan = i + 1;
+      item.kode_guru = i + 1;
+    });
     appState.activeMode = "LAPANGAN";
     const sw = document.getElementById("switchModeTugas");
     if (sw) sw.value = "LAPANGAN";
@@ -393,6 +548,12 @@ async function loadPeriodFromSupabase(skId) {
     const tugasSK = allTugas.filter(t => (t.mode_data || "SK") === "SK");
     const tugasLap = allTugas.filter(t => t.mode_data === "LAPANGAN");
 
+    // Pastikan urutan & kode_guru tugas lapangan terurut rapi 1..N
+    tugasLap.forEach((g, idx) => {
+      g.urutan = idx + 1;
+      g.kode_guru = idx + 1;
+    });
+
     let jadwalObj = null;
     if (resJadwal.data && resJadwal.data.length > 0) {
       jadwalObj = {};
@@ -473,11 +634,13 @@ async function saveToSupabase() {
 
     const mapTugasRow = (g, idx, mode) => {
       ensureGuruMapelRows(g);
+      g.urutan = idx + 1;
+      g.kode_guru = idx + 1;
       return {
         sk_id: skId,
         mode_data: mode,
         urutan: idx + 1,
-        kode_guru: g.kode_guru || (idx + 1),
+        kode_guru: idx + 1,
         status_aktif: g.status_aktif || "Aktif",
         nama_guru: g.nama_guru,
         nip: g.nip || "",
@@ -567,7 +730,8 @@ async function syncFromMasterSupabase() {
       if (!nama || nama.toLowerCase().includes("nuddin majido")) return;
       const exists = list.some(t => t.nama_guru.toLowerCase().includes(nama.split(",")[0].toLowerCase()));
       if (!exists) {
-        const mapelInit = mg.mapel ? [mg.mapel] : [];
+        const mapelSelaras = mg.mapel ? selaraskanNamaMapelDenganConfig(mg.mapel) : "-";
+        const mapelInit = mg.mapel ? [mapelSelaras] : [];
         list.push({
           urutan: list.length + 1,
           kode_guru: list.length + 1,
@@ -577,7 +741,7 @@ async function syncFromMasterSupabase() {
           tugas_tambahan: [{ nama: "Guru Wali", jp: 2 }],
           mapel_diampu: mapelInit,
           jp_rombel: {},
-          jp_mapel: [{ mapel: mg.mapel || "-", jp_rombel: {} }],
+          jp_mapel: [{ mapel: mapelSelaras, jp_rombel: {} }],
           keterangan: "Sinkron Master Guru"
         });
         added++;
@@ -643,6 +807,7 @@ function renderAll() {
   document.getElementById("inpKepsekNip").value = dok.kepsek_nip || "";
 
   initSelectTugasDropdown();
+  ensureModalMapelPickerUI();
   initWakasekDefault();
   renderMatrix();
   renderGuruWali();
@@ -653,12 +818,20 @@ function renderAll() {
   saveToLocalCache();
 }
 
+function getTugasLapanganList() {
+  if (!appState.tugas_lapangan || appState.tugas_lapangan.length === 0) {
+    appState.tugas_lapangan = JSON.parse(JSON.stringify(appState.tugas || []));
+  }
+  appState.tugas_lapangan.forEach((item, i) => {
+    item.urutan = i + 1;
+    item.kode_guru = i + 1;
+  });
+  return appState.tugas_lapangan;
+}
+
 function getActiveTugasList() {
   if (appState.activeMode === "LAPANGAN") {
-    if (!appState.tugas_lapangan || appState.tugas_lapangan.length === 0) {
-      appState.tugas_lapangan = JSON.parse(JSON.stringify(appState.tugas));
-    }
-    return appState.tugas_lapangan;
+    return getTugasLapanganList();
   }
   return appState.tugas;
 }
@@ -667,13 +840,48 @@ function moveGuruOrder(idx, arah) {
   const list = getActiveTugasList();
   const targetIdx = idx + arah;
   if (targetIdx < 0 || targetIdx >= list.length) return;
+
+  // Simpan peta kode lama -> nama guru sebelum urutan diubah (untuk sinkronisasi jadwal_harian)
+  const oldCodeToName = new Map();
+  if (appState.activeMode === "LAPANGAN") {
+    list.forEach((item, i) => {
+      oldCodeToName.set(item.kode_guru || (i + 1), normalisasiNamaPembanding(item.nama_guru));
+    });
+  }
+
   const temp = list[idx];
   list[idx] = list[targetIdx];
   list[targetIdx] = temp;
+
   list.forEach((item, i) => {
     item.urutan = i + 1;
     item.kode_guru = i + 1;
   });
+
+  // Jika yang digeser adalah Pembagian Tugas Lapangan (Acuan Jadwal), perbarui kode_guru di jadwal_harian yang sudah ada
+  if (appState.activeMode === "LAPANGAN" && appState.jadwal_harian) {
+    const newNameToCode = new Map();
+    list.forEach((item, i) => {
+      newNameToCode.set(normalisasiNamaPembanding(item.nama_guru), i + 1);
+    });
+
+    Object.keys(appState.jadwal_harian).forEach(hari => {
+      appState.jadwal_harian[hari].forEach(row => {
+        if (row.tipe === "PBM" && row.slots) {
+          ROMBEL_KEYS.forEach(r => {
+            (row.slots[r.key] || []).forEach(slotItem => {
+              const ownerName = oldCodeToName.get(slotItem.kode_guru);
+              if (ownerName && newNameToCode.has(ownerName)) {
+                slotItem.kode_guru = newNameToCode.get(ownerName);
+              }
+            });
+          });
+        }
+      });
+    });
+    renderJadwalHarianGrid();
+  }
+
   renderMatrix();
 }
 
@@ -699,7 +907,9 @@ function renderMatrix() {
   ROMBEL_KEYS.forEach(r => rombelSums[r.key] = 0);
   let totalIntra = 0, totalTgs = 0, totalBbn = 0;
 
-  activeList.forEach(g => {
+  activeList.forEach((g, idx) => {
+    g.urutan = idx + 1;
+    g.kode_guru = idx + 1;
     ensureGuruMapelRows(g);
     if (g.status_aktif === "Pensiun") return;
     ROMBEL_KEYS.forEach(r => rombelSums[r.key] += Number(g.jp_rombel?.[r.key] || 0));
@@ -749,7 +959,7 @@ function renderMatrix() {
       const sharedLeftCells = mIdx === 0 ? `
         <td rowspan="${rowSpan}" class="cell-center">
           <strong>${idx + 1}</strong><br/>
-          <small class="text-muted">[K:${g.kode_guru || idx + 1}]</small>
+          <small class="text-muted">[K:${idx + 1}]</small>
         </td>
         <td rowspan="${rowSpan}">
           <strong>${g.nama_guru}</strong>
@@ -858,14 +1068,17 @@ function openModalGuru(idx) {
   const g = getActiveTugasList()[idx];
   ensureGuruMapelRows(g);
   initSelectTugasDropdown();
+  ensureModalMapelPickerUI();
 
   document.getElementById("editIndex").value = idx;
   document.getElementById("editNama").value = g.nama_guru;
   document.getElementById("editNip").value = g.nip || "";
-  document.getElementById("editMapel").value = (g.mapel_diampu || []).join("\n");
+  document.getElementById("editMapel").value = (g.mapel_diampu || []).filter(m => m && m !== "-").join("\n");
   document.getElementById("editKet").value = g.keterangan || "";
   document.getElementById("customTugasNama").value = "";
   document.getElementById("selectTambahTugas").value = "";
+  const selMapel = document.getElementById("selectMasterMapelConfig");
+  if (selMapel) selMapel.value = "";
 
   modalTempTugas = JSON.parse(JSON.stringify(g.tugas_tambahan || []));
   renderModalTugasTags();
@@ -905,11 +1118,20 @@ function removeTugasTambahanItem(i) {
 }
 
 function saveModalGuru() {
-  // Tangkap pilihan yang belum sempat diklik "+ Tambah"
+  // Tangkap tugas tambahan jika belum sempat diklik "+ Tambah"
   const pendingSelect = document.getElementById("selectTambahTugas")?.value;
   const pendingCustom = document.getElementById("customTugasNama")?.value.trim();
   if (pendingSelect || pendingCustom) {
     addTugasTambahanItem();
+  }
+
+  // Tangkap mapel dari dropdown config.js jika belum sempat diklik "+ Tambah Mapel"
+  const pendingMapel = document.getElementById("selectMasterMapelConfig")?.value.trim();
+  const editMapelEl = document.getElementById("editMapel");
+  if (pendingMapel && editMapelEl) {
+    const lines = editMapelEl.value.split("\n").map(s => s.trim()).filter(s => s && s !== "-");
+    if (!lines.includes(pendingMapel)) lines.push(pendingMapel);
+    editMapelEl.value = lines.join("\n");
   }
 
   const idx = parseInt(document.getElementById("editIndex").value, 10);
@@ -919,10 +1141,10 @@ function saveModalGuru() {
   g.nama_guru = document.getElementById("editNama").value.trim();
   g.nip = document.getElementById("editNip").value.trim();
 
-  const newMapels = document.getElementById("editMapel").value
+  const newMapels = editMapelEl.value
     .split("\n")
-    .map(s => s.trim())
-    .filter(Boolean);
+    .map(s => selaraskanNamaMapelDenganConfig(s))
+    .filter(s => s && s !== "-");
 
   const finalMapels = newMapels.length > 0 ? newMapels : ["-"];
   g.jp_mapel = finalMapels.map((mName, mIdx) => ({
@@ -944,6 +1166,10 @@ function deleteGuruRow() {
   const list = getActiveTugasList();
   if (!confirm(`Hapus ${list[idx].nama_guru} dari pembagian tugas?`)) return;
   list.splice(idx, 1);
+  list.forEach((item, i) => {
+    item.urutan = i + 1;
+    item.kode_guru = i + 1;
+  });
   closeModalGuru();
   renderAll();
 }
@@ -1332,62 +1558,33 @@ function removeAnggotaPiket(pIdx, aIdx) {
 }
 
 /* =========================================================================
-   MESIN GENERATOR & CETAK JADWAL HARIAN (SESUAI MASTER_KODE_MAPEL A–Z)
+   MESIN GENERATOR & CETAK JADWAL HARIAN
+   (Nomor Urut Guru & Kode Guru diambil langsung dari Pembagian Tugas Lapangan)
    ========================================================================= */
 
-function deteksiKodeMapelUtama(mapelList) {
-  const txt = (mapelList || []).join(" ").toLowerCase();
-  if (txt.includes("agama")) return "A";
-  if (txt.includes("pancasila")) return "B";
-  if (txt.includes("indonesia tingkat lanjut") || txt.includes("bahasa indonesia lanjut")) return "X";
-  if (txt.includes("indonesia")) return "C";
-  if (txt.includes("matematika")) return "D";
-  if (txt.includes("sejarah")) return "E";
-  if (txt.includes("inggris")) return "F";
-  if (txt.includes("seni")) return "G";
-  if (txt.includes("mulok") || txt.includes("potensi daerah")) return "H";
-  if (txt.includes("jasmani") || txt.includes("pjok")) return "J";
-  if (txt.includes("informatika")) return "K";
-  if (txt.includes("ipas") || txt.includes("ilmu pengetahuan alam dan sosial")) return "L";
-  if (txt.includes("kreativitas") || txt.includes("kewirausahaan") || txt.includes("kik")) return "M";
-  if (txt.includes("dasar-dasar") && (txt.includes("otomotif") || txt.includes("tkr"))) return "N";
-  if (txt.includes("dasar-dasar") && (txt.includes("tjkt") || txt.includes("tkj") || txt.includes("jaringan"))) return "O";
-  if (txt.includes("dasar-dasar") && (txt.includes("perikanan") || txt.includes("appl"))) return "P";
-  if (txt.includes("dasar-dasar") && (txt.includes("perhotelan") || txt.includes("phl"))) return "Q";
-  if (txt.includes("dasar-dasar")) return "N";
-  if (txt.includes("kendaraan ringan") || txt.includes("tkr")) return "R";
-  if (txt.includes("komputer dan jaringan") || txt.includes("tkj")) return "S";
-  if (txt.includes("perikanan") || txt.includes("appl")) return "T";
-  if (txt.includes("perhotelan") || txt.includes("phl")) return "U";
-  if (txt.includes("fisika")) return "V";
-  if (txt.includes("biologi")) return "W";
-  if (txt.includes("bimbingan") || txt.includes("konseling")) return "Y";
-  if (txt.includes("praktek kerja") || txt.includes("pkl")) return "Z";
-  return "R";
-}
-
 function autoGenerateJadwalHarian() {
-  const sumberTugas = (appState.tugas_lapangan && appState.tugas_lapangan.length > 0)
-    ? appState.tugas_lapangan
-    : appState.tugas;
+  const sumberTugas = getTugasLapanganList();
 
   const rombelQueues = {};
   ROMBEL_KEYS.forEach(r => rombelQueues[r.key] = []);
 
   sumberTugas.forEach((g, idx) => {
+    const nomorUrutLapangan = idx + 1;
+    g.urutan = nomorUrutLapangan;
+    g.kode_guru = nomorUrutLapangan;
+
     if (g.status_aktif === "Pensiun") return;
-    const kodeGuru = g.kode_guru || (idx + 1);
     const mapelRows = ensureGuruMapelRows(g);
 
     mapelRows.forEach(mObj => {
-      const kodeMapel = deteksiKodeMapelUtama([mObj.mapel]);
+      const kodeMapel = deteksiKodeMapelDariConfig(mObj.mapel);
       ROMBEL_KEYS.forEach(r => {
         let sisaJP = Number(mObj.jp_rombel?.[r.key] || 0);
         while (sisaJP > 0) {
           const blok = sisaJP >= 4 ? 2 : sisaJP;
           rombelQueues[r.key].push({
             kode_mapel: kodeMapel,
-            kode_guru: kodeGuru,
+            kode_guru: nomorUrutLapangan,
             nama_guru: g.nama_guru,
             durasi: blok
           });
@@ -1444,7 +1641,7 @@ function autoGenerateJadwalHarian() {
   appState.jadwal_harian = jadwalBaru;
   saveToLocalCache();
   renderJadwalHarianGrid();
-  alert("Jadwal Pelajaran Harian (Senin–Sabtu) berhasil di-generate tanpa bentrok!");
+  alert("Jadwal Pelajaran Harian (Senin–Sabtu) berhasil di-generate sesuai urutan guru pada Pembagian Tugas Lapangan!");
 }
 
 function renderJadwalHarianGrid() {
@@ -1531,7 +1728,7 @@ function renderJadwalHarianGrid() {
     auditEl.className = bentrokCount > 0 ? "badge badge-danger" : "badge badge-ok";
     auditEl.textContent = bentrokCount > 0
       ? `⚠️ Ditemukan ${bentrokCount} sel bentrok jam guru!`
-      : "✅ 0 Bentrok Guru — Jadwal Valid";
+      : "✅ 0 Bentrok Guru — Jadwal Valid (Acuan: Tugas Lapangan)";
   }
 
   container.innerHTML = html;
@@ -1626,14 +1823,19 @@ function buildJadwalHarianPrintHtml(dok) {
     `;
   };
 
-  const aktifGurus = getActiveTugasList()
-    .filter(g => g.status_aktif !== "Pensiun")
-    .map((g, i) => ({ kode: g.kode_guru || (i + 1), nama: g.nama_guru.toUpperCase() }));
+  // Legenda Kode Guru mengambil langsung nomor urut guru pada Pembagian Tugas Lapangan
+  const daftarGuruLapangan = getTugasLapanganList()
+    .map((g, i) => ({
+      kode: i + 1,
+      nama: g.nama_guru.toUpperCase(),
+      pensiun: g.status_aktif === "Pensiun"
+    }))
+    .filter(g => !g.pensiun);
 
-  const maxRows = Math.max(aktifGurus.length, MASTER_KODE_MAPEL.length);
+  const maxRows = Math.max(daftarGuruLapangan.length, MASTER_KODE_MAPEL.length);
   let legendRows = "";
   for (let i = 0; i < maxRows; i++) {
-    const g = aktifGurus[i];
+    const g = daftarGuruLapangan[i];
     const m = MASTER_KODE_MAPEL[i];
     legendRows += `
       <tr>
@@ -1700,7 +1902,7 @@ function exportToExcel() {
         const subIntra = ROMBEL_KEYS.reduce((a, r) => a + Number(mObj.jp_rombel?.[r.key] || 0), 0);
         rows.push([
           mIdx === 0 ? idx + 1 : "",
-          mIdx === 0 ? (g.kode_guru || idx + 1) : "",
+          mIdx === 0 ? (idx + 1) : "",
           mIdx === 0 ? (g.status_aktif || "Aktif") : "",
           mIdx === 0 ? g.nama_guru : "",
           mIdx === 0 ? (g.nip || "") : "",
